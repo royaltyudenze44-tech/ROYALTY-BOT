@@ -1119,6 +1119,7 @@ class WhatsAppBaileys {
 
         const botMessage = {
             text,
+            receivedAt: Date.now(),
             senderId,
 
             senderLid: senderIds.find(

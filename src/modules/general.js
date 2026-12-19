@@ -346,13 +346,15 @@ function registerGeneralCommands(registry) {
     registry.register({
         name: "ping",
         aliases: ["test"],
-        description: "Check whether Lucy is online.",
+        description: "Check Lucy's response latency.",
 
-        async execute({ reply }) {
-            await reply(
-                "💧 LUCY IS ONLINE!\n" +
-                "The Great Sage is functioning perfectly. ✨"
-            );
+        async execute({ message, reply }) {
+            const receivedAt = Number(message?.receivedAt);
+            const latency = Number.isFinite(receivedAt) && receivedAt > 0
+                ? Math.max(0, Date.now() - receivedAt)
+                : 0;
+
+            await reply(`pong ❄\n> ${latency}ms`);
         }
     });
 

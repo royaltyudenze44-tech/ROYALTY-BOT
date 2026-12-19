@@ -1,0 +1,933 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#080d18">
+    <title>RIMURU TEMPEST | Control Center</title>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+        :root {
+            --bg: #080d18;
+            --panel: #101a2b;
+            --panel2: #142239;
+            --blue: #36a9ff;
+            --cyan: #56e0ff;
+            --text: #edf5ff;
+            --muted: #8495ad;
+            --green: #36d99a;
+            --red: #ff6377;
+            --border: rgba(110, 170, 255, .13);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: Inter, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        .layout {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        aside {
+            width: 245px;
+            flex-shrink: 0;
+            background: #0c1422;
+            border-right: 1px solid var(--border);
+            padding: 28px 18px;
+        }
+
+        .brand {
+            font-size: 19px;
+            font-weight: 800;
+            letter-spacing: 1px;
+            color: var(--cyan);
+        }
+
+        .subtitle {
+            color: var(--muted);
+            font-size: 10px;
+            letter-spacing: 3px;
+            margin-top: 7px;
+        }
+
+        .nav-title {
+            color: #61748f;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            margin: 42px 10px 15px;
+        }
+
+        .nav-item {
+            padding: 13px 12px;
+            border-radius: 9px;
+            color: var(--muted);
+            margin-bottom: 7px;
+            font-size: 13px;
+        }
+
+        .nav-item.active {
+            color: var(--cyan);
+            background: rgba(54, 169, 255, .12);
+            border: 1px solid rgba(54, 169, 255, .18);
+        }
+
+        .creator {
+            margin-top: 60px;
+            padding: 15px;
+            background: var(--panel);
+            border-radius: 10px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .creator strong {
+            display: block;
+            color: white;
+            margin-top: 6px;
+        }
+
+        main {
+            flex: 1;
+            padding: 32px;
+            min-width: 0;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 25px;
+        }
+
+        h1 {
+            font-size: 25px;
+            letter-spacing: -.7px;
+        }
+
+        .header-sub {
+            color: var(--muted);
+            font-size: 12px;
+            margin-top: 8px;
+        }
+
+        .status {
+            padding: 10px 16px;
+            border-radius: 30px;
+            background: rgba(255, 99, 119, .1);
+            color: var(--red);
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .status.online {
+            background: rgba(54, 217, 154, .1);
+            color: var(--green);
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 13px;
+            padding: 21px;
+            min-width: 0;
+        }
+
+        .section-title {
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 17px;
+        }
+
+        .pairing-card {
+            margin-bottom: 20px;
+        }
+
+        .muted {
+            color: var(--muted);
+            font-size: 12px;
+            line-height: 1.7;
+        }
+
+        .pairing-form {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 16px;
+        }
+
+        .pairing-form input {
+            flex: 1;
+            min-width: 200px;
+            padding: 13px;
+            background: var(--bg);
+            color: white;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font: inherit;
+            font-size: 13px;
+        }
+
+        button {
+            padding: 13px 18px;
+            background: #168bd0;
+            color: white;
+            border: 0;
+            border-radius: 8px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: .55;
+            cursor: not-allowed;
+        }
+
+        .secondary-button {
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--cyan);
+    margin-top: 12px;
+}
+
+.secondary-button:hover {
+    background: rgba(54, 169, 255, .15);
+}
+
+.pairing-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+        .pairing-result {
+            margin-top: 16px;
+            overflow-wrap: anywhere;
+        }
+
+        .pairing-code {
+            display: block;
+            margin-top: 12px;
+            color: var(--cyan);
+            font-size: 27px;
+            font-weight: 800;
+            letter-spacing: 5px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .card-label {
+            font-size: 11px;
+            color: var(--muted);
+            margin-bottom: 17px;
+        }
+
+        .card-value {
+            font-size: 24px;
+            font-weight: 800;
+        }
+
+        .card-description {
+            color: var(--muted);
+            font-size: 10px;
+            margin-top: 9px;
+        }
+
+        .content-grid {
+            display: grid;
+            grid-template-columns: 1.3fr 1fr;
+            gap: 18px;
+            margin-bottom: 18px;
+        }
+
+        .qr-area {
+            min-height: 220px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            text-align: center;
+            gap: 12px;
+        }
+
+        #qrImage {
+            width: 190px;
+            max-width: 100%;
+            background: white;
+            padding: 9px;
+            border-radius: 8px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .health-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 13px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 12px;
+        }
+
+        .health-row:last-child {
+            border: 0;
+        }
+
+        .health-row span:first-child {
+            color: var(--muted);
+        }
+
+        .log-entry,
+        .error-entry {
+            padding: 12px;
+            border-bottom: 1px solid var(--border);
+            font-size: 11px;
+            line-height: 1.6;
+            overflow-wrap: anywhere;
+        }
+
+        .log-time {
+            color: var(--muted);
+            font-size: 10px;
+            display: block;
+            margin-top: 4px;
+        }
+
+        .danger {
+            color: var(--red);
+        }
+
+        .maintenance {
+            display: flex;
+            gap: 12px;
+            padding: 13px;
+            border-radius: 9px;
+            background: var(--panel2);
+            margin-bottom: 10px;
+            font-size: 11px;
+            line-height: 1.6;
+        }
+
+        footer {
+            text-align: center;
+            color: #60738e;
+            font-size: 10px;
+            padding: 25px 0 5px;
+        }
+
+        @media (max-width: 1000px) {
+            .grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 750px) {
+            aside {
+                display: none;
+            }
+
+            main {
+                padding: 20px 14px;
+            }
+
+            .content-grid {
+                grid-template-columns: 1fr;
+            }
+
+            header {
+                align-items: flex-start;
+                flex-direction: column;
+            }
+
+            h1 {
+                font-size: 21px;
+            }
+        }
+
+        @media (max-width: 400px) {
+            .grid {
+                gap: 9px;
+            }
+
+            .card {
+                padding: 14px;
+            }
+
+            .card-value {
+                font-size: 19px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<div class="layout">
+
+    <aside>
+        <div class="brand">RIMURU TEMPEST</div>
+        <div class="subtitle">CONTROL CENTER</div>
+
+        <div class="nav-title">MAIN MENU</div>
+
+        <div class="nav-item active">◈ Overview</div>
+        <div class="nav-item">◈ WhatsApp Connection</div>
+        <div class="nav-item">◈ System Health</div>
+        <div class="nav-item">◈ Error Centre</div>
+        <div class="nav-item">◈ Maintenance</div>
+        <div class="nav-item">◈ Activity Logs</div>
+
+        <div class="creator">
+            CREATED BY
+            <strong>ROYALTY</strong>
+            <br>
+            Version 1.0.0
+        </div>
+    </aside>
+
+    <main>
+
+        <header>
+            <div>
+                <h1>Bot Overview</h1>
+                <div class="header-sub">
+                    RIMURU TEMPEST monitoring dashboard
+                </div>
+            </div>
+
+            <div id="statusBadge" class="status">● OFFLINE</div>
+        </header>
+
+
+<!-- PHONE NUMBER PAIRING -->
+<section class="card pairing-card">
+
+    <div class="section-title">
+        WhatsApp Phone Number Linking
+    </div>
+
+    <p class="muted">
+        Generate a WhatsApp pairing code using your international
+        phone number. You will still need access to your phone
+        to complete the linking process.
+    </p>
+
+    <form id="pairingForm" class="pairing-form">
+
+        <input
+            id="phoneNumber"
+            type="tel"
+            inputmode="numeric"
+            placeholder="2348012345678"
+            autocomplete="tel"
+            maxlength="15"
+            required
+        >
+
+        <button id="pairingButton" type="submit">
+            Generate Pairing Code
+        </button>
+
+    </form>
+
+    <div id="pairingResult"
+         class="muted pairing-result"
+         aria-live="polite">
+        No pairing request made.
+    </div>
+
+</section>
+
+
+        <!-- OVERVIEW CARDS -->
+        <section class="grid">
+
+            <div class="card">
+                <div class="card-label">BOT STATUS</div>
+                <div class="card-value" id="botStatus">Offline</div>
+                <div class="card-description">WhatsApp connection</div>
+            </div>
+
+            <div class="card">
+                <div class="card-label">UPTIME</div>
+                <div class="card-value" id="uptime">0s</div>
+                <div class="card-description">Current process uptime</div>
+            </div>
+
+            <div class="card">
+                <div class="card-label">COMMANDS</div>
+                <div class="card-value" id="commands">0</div>
+                <div class="card-description">Registered commands</div>
+            </div>
+
+            <div class="card">
+                <div class="card-label">ERRORS</div>
+                <div class="card-value" id="errorCount">0</div>
+                <div class="card-description">Recorded errors</div>
+            </div>
+
+        </section>
+
+        <!-- CONNECTION AND HEALTH -->
+        <section class="content-grid">
+
+            <div class="card">
+                <div class="section-title">WhatsApp Connection</div>
+
+                <div class="qr-area">
+                    <img id="qrImage" class="hidden"
+                         alt="WhatsApp linking QR code">
+
+                    <div id="qrMessage" class="muted">
+                        Waiting for WhatsApp connection...
+                    </div>
+
+                    <div id="connectionText" class="muted">
+                        Connection status: Offline
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="section-title">System Health</div>
+
+                <div class="health-row">
+                    <span>Memory usage</span>
+                    <strong id="memory">0 MB</strong>
+                </div>
+
+                <div class="health-row">
+                    <span>Heap usage</span>
+                    <strong id="heap">0 MB</strong>
+                </div>
+
+                <div class="health-row">
+                    <span>Free system memory</span>
+                    <strong id="freeMemory">0 MB</strong>
+                </div>
+
+                <div class="health-row">
+                    <span>Node.js version</span>
+                    <strong id="nodeVersion">-</strong>
+                </div>
+
+                <div class="health-row">
+                    <span>Platform</span>
+                    <strong id="platform">-</strong>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- MAINTENANCE AND ERRORS -->
+        <section class="content-grid">
+
+            <div class="card">
+                <div class="section-title">Maintenance Adviser</div>
+                <div id="maintenanceList">
+                    <div class="maintenance">
+                        Waiting for system information...
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="section-title">Recent Errors</div>
+                <div id="errorList" class="muted">
+                    No errors recorded.
+                </div>
+            </div>
+
+        </section>
+
+        <!-- ACTIVITY LOGS -->
+        <section class="card">
+            <div class="section-title">Recent Activity</div>
+            <div id="logs" class="muted">
+                Waiting for activity...
+            </div>
+        </section>
+
+        <footer>
+            RIMURU TEMPEST © 2026 · CREATED BY ROYALTY
+            <br><br>
+            Unofficial fan-made project. Not affiliated with the anime franchise.
+        </footer>
+
+    </main>
+</div>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+let dashboardOnline = false;
+let pairingRequestActive = false;
+let lastQrCode = null;
+
+function formatUptime(seconds) {
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = Math.floor(seconds % 60);
+
+    return `${days}d ${hours}h ${minutes}m ${secs}s`;
+}
+
+function createItem(message, time, className = "") {
+    const item = document.createElement("div");
+    item.className = className;
+
+    const content = document.createElement("div");
+    content.textContent = message;
+
+    const timestamp = document.createElement("span");
+    timestamp.className = "log-time";
+    timestamp.textContent = time
+        ? new Date(time).toLocaleString()
+        : "";
+
+    item.append(content, timestamp);
+    return item;
+}
+
+function renderMaintenance(data) {
+    const list = $("maintenanceList");
+    list.replaceChildren();
+
+    const suggestions = [];
+
+    if (data.status === "offline") {
+        suggestions.push(
+            "RIMURU is offline. Check whether the WhatsApp launcher is running."
+        );
+    }
+
+    if (data.status === "connecting") {
+        suggestions.push(
+            "WhatsApp is connecting. Wait for a QR code or pairing confirmation."
+        );
+    }
+
+    if (data.health.memoryUsedMB > 1024) {
+        suggestions.push(
+            "Memory usage is above 1 GB. Check for unusually high memory consumption."
+        );
+    }
+
+    if (data.errors.length > 0) {
+        suggestions.push(
+            "Recent errors were detected. Review them before restarting the bot."
+        );
+    }
+
+    if (suggestions.length === 0) {
+        suggestions.push(
+            "No immediate maintenance warnings detected."
+        );
+    }
+
+    suggestions.forEach(message => {
+        const item = document.createElement("div");
+        item.className = "maintenance";
+
+        const icon = document.createElement("span");
+        icon.textContent = "◈";
+
+        const text = document.createElement("div");
+        text.textContent = message;
+
+        item.append(icon, text);
+        list.appendChild(item);
+    });
+}
+
+function renderList(id, entries, emptyMessage, className = "") {
+    const container = $(id);
+    container.replaceChildren();
+
+    if (!entries || entries.length === 0) {
+        container.textContent = emptyMessage;
+        return;
+    }
+
+    entries.slice(0, 10).forEach(entry => {
+        container.appendChild(
+            createItem(entry.message, entry.time, className)
+        );
+    });
+}
+
+function clearPairingCode(message = "No pairing request made.") {
+    const result = $("pairingResult");
+    result.replaceChildren();
+    result.textContent = message;
+}
+
+function displayPairingCode(value) {
+    const result = $("pairingResult");
+    result.replaceChildren();
+
+    const message = document.createElement("div");
+    message.textContent =
+        "Your pairing code is ready. Keep it private.";
+
+    const code = document.createElement("strong");
+    code.className = "pairing-code";
+    code.textContent = value;
+
+    const actions = document.createElement("div");
+    actions.className = "pairing-actions";
+
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "secondary-button";
+    copyButton.textContent = "Copy Pairing Code";
+
+    copyButton.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(value);
+            copyButton.textContent = "Copied!";
+        } catch {
+            copyButton.textContent = "Copy unavailable";
+        }
+    });
+
+    const clearButton = document.createElement("button");
+    clearButton.type = "button";
+    clearButton.className = "secondary-button";
+    clearButton.textContent = "Clear Code";
+
+    clearButton.addEventListener("click", () => {
+        clearPairingCode("Pairing code cleared.");
+    });
+
+    actions.append(copyButton, clearButton);
+    result.append(message, code, actions);
+}
+
+function updateConnectionDisplay(data) {
+    const qrImage = $("qrImage");
+    const qrMessage = $("qrMessage");
+
+    $("connectionText").textContent =
+        "Connection status: " + data.status;
+
+    if (data.status === "online") {
+        qrImage.classList.add("hidden");
+        qrImage.removeAttribute("src");
+
+        qrMessage.textContent = "WhatsApp is connected.";
+
+        lastQrCode = null;
+        clearPairingCode("WhatsApp is connected.");
+
+        return;
+    }
+
+    if (data.qrCode) {
+        qrImage.src = data.qrCode;
+        qrImage.classList.remove("hidden");
+
+        qrMessage.textContent =
+            data.qrCode !== lastQrCode
+                ? "Latest QR code received. Scan using WhatsApp → Linked Devices."
+                : "Scan this QR code using WhatsApp → Linked Devices.";
+
+        lastQrCode = data.qrCode;
+        return;
+    }
+
+    qrImage.classList.add("hidden");
+    qrImage.removeAttribute("src");
+
+    if (data.status === "connecting") {
+        qrMessage.textContent =
+            "Connecting to WhatsApp. Waiting for a QR code...";
+    } else {
+        qrMessage.textContent =
+            "WhatsApp is offline. Start the launcher to request a new QR code.";
+    }
+
+    lastQrCode = null;
+}
+
+async function updateDashboard() {
+    try {
+        const response = await fetch("/api/status", {
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("Dashboard API unavailable.");
+        }
+
+        const data = await response.json();
+
+        if (!data.health || !Array.isArray(data.errors)) {
+            throw new Error("Invalid dashboard response.");
+        }
+
+        dashboardOnline = data.status === "online";
+
+        $("botStatus").textContent = data.status.toUpperCase();
+
+        $("statusBadge").textContent =
+            "● " + data.status.toUpperCase();
+
+        $("statusBadge").classList.toggle(
+            "online",
+            dashboardOnline
+        );
+
+        $("uptime").textContent =
+            formatUptime(data.health.uptime);
+
+        $("commands").textContent = data.commandCount;
+        $("errorCount").textContent = data.errors.length;
+
+        $("memory").textContent =
+            data.health.memoryUsedMB + " MB";
+
+        $("heap").textContent =
+            data.health.heapUsedMB + " MB";
+
+        $("freeMemory").textContent =
+            data.health.freeMemoryMB + " MB";
+
+        $("nodeVersion").textContent =
+            data.health.nodeVersion;
+
+        $("platform").textContent =
+            data.health.platform;
+
+        updateConnectionDisplay(data);
+
+        const pairingButton = $("pairingButton");
+
+        pairingButton.disabled =
+            dashboardOnline || pairingRequestActive;
+
+        pairingButton.textContent = dashboardOnline
+            ? "Already Connected"
+            : pairingRequestActive
+                ? "Generating..."
+                : "Generate Pairing Code";
+
+        renderMaintenance(data);
+
+        renderList(
+            "logs",
+            data.logs,
+            "No activity recorded."
+        );
+
+        renderList(
+            "errorList",
+            data.errors,
+            "No errors recorded.",
+            "error-entry danger"
+        );
+
+    } catch (error) {
+        dashboardOnline = false;
+
+        $("connectionText").textContent =
+            "Cannot reach dashboard server.";
+
+        $("qrImage").classList.add("hidden");
+
+        $("qrMessage").textContent =
+            "Start the RIMURU WhatsApp launcher first.";
+
+        $("pairingButton").disabled = true;
+        $("pairingButton").textContent =
+            "Dashboard Unavailable";
+    }
+}
+
+// PHONE NUMBER PAIRING
+$("pairingForm").addEventListener("submit", async event => {
+    event.preventDefault();
+
+    if (dashboardOnline || pairingRequestActive) {
+        return;
+    }
+
+    const phoneNumber = $("phoneNumber").value.trim();
+    const button = $("pairingButton");
+    const result = $("pairingResult");
+
+    if (!/^[1-9]\d{9,14}$/.test(phoneNumber)) {
+        result.textContent =
+            "Enter a valid international number using digits only.";
+        return;
+    }
+
+    pairingRequestActive = true;
+    button.disabled = true;
+    button.textContent = "Generating...";
+
+    result.textContent = "Contacting WhatsApp...";
+
+    try {
+        const response = await fetch("/api/pairing-code", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ phoneNumber })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "Pairing request failed."
+            );
+        }
+
+        if (typeof data.code !== "string" || !data.code.trim()) {
+            throw new Error("WhatsApp returned an invalid pairing code.");
+        }
+
+        displayPairingCode(data.code);
+
+    } catch (error) {
+        clearPairingCode(error.message);
+    } finally {
+        pairingRequestActive = false;
+
+        button.disabled = dashboardOnline;
+        button.textContent = dashboardOnline
+            ? "Already Connected"
+            : "Generate Pairing Code";
+    }
+});
+
+updateDashboard();
+setInterval(updateDashboard, 2000);
+</script>
+
+</body>
+</html>

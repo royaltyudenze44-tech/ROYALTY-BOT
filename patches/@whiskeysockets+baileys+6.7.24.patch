@@ -1,0 +1,85 @@
+diff --git a/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js b/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js
+index c46b096..68a44e0 100644
+--- a/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js
++++ b/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js
+@@ -608,6 +608,7 @@ export const makeMessagesRecvSocket = (config) => {
+         }
+     };
+     const handleMessage = async (node) => {
++        console.log('[WA RX] handleMessage entered');
+         if (shouldIgnoreJid(node.attrs.from) && node.attrs.from !== '@s.whatsapp.net') {
+             logger.debug({ key: node.attrs.key }, 'ignored message');
+             await sendMessageAck(node);
+@@ -652,7 +653,7 @@ export const makeMessagesRecvSocket = (config) => {
+                         if (msg?.messageStubParameters?.[0] === MISSING_KEYS_ERROR_TEXT) {
+                             return sendMessageAck(node, NACK_REASONS.ParsingError);
+                         }
+-                        retryMutex.mutex(async () => {
++                        await retryMutex.mutex(async () => {
+                             if (ws.isOpen) {
+                                 if (getBinaryNodeChild(node, 'unavailable')) {
+                                     return;
+@@ -696,7 +697,7 @@ export const makeMessagesRecvSocket = (config) => {
+                         }
+                     }
+                     cleanMessage(msg, authState.creds.me.id);
+-                    await upsertMessage(msg, node.attrs.offline ? 'append' : 'notify');
++                    await upsertMessage(msg, node.attrs.offline === '1' ? 'append' : 'notify');
+                 })
+             ]);
+         }
+@@ -877,7 +878,7 @@ export const makeMessagesRecvSocket = (config) => {
+     };
+     const offlineNodeProcessor = makeOfflineNodeProcessor();
+     const processNode = (type, node, identifier, exec) => {
+-        const isOffline = !!node.attrs.offline;
++        const isOffline = node.attrs.offline === '1';
+         if (isOffline) {
+             offlineNodeProcessor.enqueue(type, node);
+         }
+@@ -1020,6 +1021,7 @@ export const makeMessagesRecvSocket = (config) => {
+     }
+     // recv a message
+     ws.on('CB:message', (node) => {
++        console.log('[WA RX] CB:message received', { offline: node?.attrs?.offline ?? null, tag: node?.tag });
+         processNode('message', node, 'processing message', handleMessage);
+     });
+     ws.on('CB:call', async (node) => {
+diff --git a/node_modules/@whiskeysockets/baileys/lib/Utils/event-buffer.js b/node_modules/@whiskeysockets/baileys/lib/Utils/event-buffer.js
+index 2d73c18..b8de5fb 100644
+--- a/node_modules/@whiskeysockets/baileys/lib/Utils/event-buffer.js
++++ b/node_modules/@whiskeysockets/baileys/lib/Utils/event-buffer.js
+@@ -29,6 +29,8 @@ export const makeEventBuffer = (logger) => {
+     const historyCache = new Set();
+     let data = makeBufferData();
+     let isBuffering = false;
++    let bufferTimeout;
++    const BUFFER_TIMEOUT_MS = 30000;
+     // take the generic event and fire it as a baileys event
+     ev.on('event', (map) => {
+         for (const event in map) {
+@@ -39,12 +41,24 @@ export const makeEventBuffer = (logger) => {
+         if (!isBuffering) {
+             logger.debug('Event buffer activated');
+             isBuffering = true;
++
++            bufferTimeout = setTimeout(() => {
++                if (isBuffering) {
++                    logger.warn('Buffer timeout reached, auto-flushing');
++                    flush();
++                }
++            }, BUFFER_TIMEOUT_MS);
+         }
+     }
+     function flush() {
+         if (!isBuffering) {
+             return false;
+         }
++
++        if (bufferTimeout) {
++            clearTimeout(bufferTimeout);
++            bufferTimeout = undefined;
++        }
+         logger.debug('Flushing event buffer');
+         isBuffering = false;
+         const newData = makeBufferData();

@@ -156,7 +156,10 @@ async function handleChatbotMessage(message, reply) {
             "Lucy:"
         ].filter(Boolean).join("\n\n");
 
-        const answer = await generateAIResponse(prompt);
+        const answer = await generateAIResponse(prompt, {
+            isCreator: isOwner(message),
+            userName: message.senderName || "User"
+        });
 
         saveHistory.run(chatId, message.senderId, "user", userText);
         saveHistory.run(chatId, message.senderId, "assistant", answer);

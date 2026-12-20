@@ -35,7 +35,7 @@ function registerDeleteCommands(registry) {
                     unquoted: true
                 });
 
-                await reply("🗑️ Message deleted for everyone.");
+
             } catch (error) {
                 console.error("[DELETE COMMAND]", error);
 

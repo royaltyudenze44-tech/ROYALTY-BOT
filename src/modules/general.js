@@ -650,17 +650,54 @@ function registerGeneralCommands(registry) {
 
             async execute({ args, message, reply }) {
                 if (item.name === "ship") {
-                    const first = message.senderName || "You";
-                    const second = args.join(" ") || "Mystery Person";
+                    const senderJid = message.senderMentionId || message.senderId;
+                    const targetJid = message.targetUserId || message.replyTargetId;
+
+                    const validMention = jid =>
+                        typeof jid === "string" &&
+                        /@(s\.whatsapp\.net|lid)$/.test(jid);
+
+                    if (!validMention(senderJid) || !validMention(targetJid)) {
+                        await reply(
+                            "💞 *SHIP TEST* 💞\n\n" +
+                            "Use `.ship @person` or reply to someone's message with `.ship`.\n" +
+                            "Both people will be tagged!"
+                        );
+                        return;
+                    }
+
+                    if (senderJid === targetJid) {
+                        await reply("😂 You can't ship someone with themselves!");
+                        return;
+                    }
 
                     const score = Math.floor(Math.random() * 101);
+                    const filled = Math.round(score / 10);
+                    const bar = "█".repeat(filled) + "░".repeat(10 - filled);
 
-                    await reply(
-                        `💞 SHIP METER 💞\n\n` +
-                        `${first} + ${second}\n` +
-                        `Compatibility: ${score}%\n\n` +
-                        "Just for fun! 💧"
-                    );
+                    let vibe;
+                    if (score >= 90) vibe = "Soulmate energy 💍";
+                    else if (score >= 70) vibe = "Cute couple vibes 💕";
+                    else if (score >= 50) vibe = "Sweet chemistry ✨";
+                    else if (score >= 30) vibe = "Unexpected duo vibes 💗";
+                    else vibe = "Chaotic duo vibes 😂";
+
+                    const senderTag = `@${senderJid.split("@")[0]}`;
+                    const targetTag = `@${targetJid.split("@")[0]}`;
+
+                    const shipText =
+                        "╔════════════════════\n" +
+                        "║⌬ 💞 *SHIP TEST* 💞\n" +
+                        `║ 💖 *Couple:* ${senderTag} + ${targetTag}\n` +
+                        `║ ❤️ *Compatibility:* ${score}%\n` +
+                        `║ ${bar} ✧\n` +
+                        `║ ${vibe}\n` +
+                        "╚════════════════════";
+
+                    await reply({
+                        text: shipText,
+                        mentions: [senderJid, targetJid]
+                    });
 
                     return;
                 }

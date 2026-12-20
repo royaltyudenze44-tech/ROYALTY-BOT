@@ -4,6 +4,283 @@ const pendingMusic = new Map();
 const ITUNES_API = "https://itunes.apple.com/search";
 const PINTEREST_SEARCH = "https://www.pinterest.com/search/pins/?q=";
 
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { spawn } = require("node:child_process");
+
+const activeVideoDownloads = new Set();
+const VIDEO_MAX_BYTES = 45 * 1024 * 1024;
+const VIDEO_TIMEOUT_MS = 150000;
+
+function validateVideoUrl(input, platform) {
+    let url;
+
+    try {
+        url = new URL(String(input || "").trim());
+    } catch {
+        throw new Error("That does not look like a valid video link.");
+    }
+
+    if (url.protocol !== "https:" || url.username || url.password) {
+        throw new Error("Please provide a normal HTTPS video link.");
+    }
+
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+
+    const allowedHosts = platform === "youtube"
+        ? ["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"]
+        : ["tiktok.com", "vm.tiktok.com", "vt.tiktok.com"];
+
+    if (!allowedHosts.includes(host)) {
+        throw new Error(
+            platform === "youtube"
+                ? "Please provide a YouTube video link."
+                : "Please provide a TikTok video link."
+        );
+    }
+
+    return url.toString();
+}
+
+function runVideoDownloader(binary, args) {
+    return new Promise((resolve, reject) => {
+        const child = spawn(binary, args, {
+            shell: false,
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"]
+        });
+
+        let stdout = "";
+        let stderr = "";
+        let settled = false;
+
+        const finish = (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+
+            if (error) reject(error);
+            else resolve(stdout);
+        };
+
+        const timer = setTimeout(() => {
+            child.kill();
+            finish(new Error("The download took too long and was stopped."));
+        }, VIDEO_TIMEOUT_MS);
+
+        child.stdout.on("data", chunk => {
+            if (stdout.length < 12000) stdout += chunk.toString();
+        });
+
+        child.stderr.on("data", chunk => {
+            if (stderr.length < 20000) stderr += chunk.toString();
+        });
+
+        child.once("error", error => {
+            finish(new Error(`Downloader could not start: ${error.message}`));
+        });
+
+        child.once("close", code => {
+            if (code === 0) {
+                finish(null);
+                return;
+            }
+
+            const details = stderr.trim().slice(-1200);
+            finish(new Error(
+                details || `Downloader exited with code ${code}.`
+            ));
+        });
+    });
+}
+
+async function downloadVideoFile(platform, videoUrl) {
+    const binaryName = process.platform === "win32"
+        ? "yt-dlp.exe"
+        : "yt-dlp";
+
+    const binaryPath = path.resolve(
+        __dirname,
+        "..",
+        "..",
+        "bin",
+        binaryName
+    );
+
+    if (!fs.existsSync(binaryPath)) {
+        throw new Error(
+            "The video downloader is not installed. Please contact the bot owner."
+        );
+    }
+
+    const ffmpegPath = require("ffmpeg-static");
+
+    if (!ffmpegPath || !fs.existsSync(ffmpegPath)) {
+        throw new Error("FFmpeg is unavailable on this server.");
+    }
+
+    const tempDir = await fs.promises.mkdtemp(
+        path.join(os.tmpdir(), "royalty-video-")
+    );
+
+    try {
+        const outputTemplate = path.join(tempDir, "video.%(ext)s");
+
+        const args = [
+            "--no-playlist",
+            "--no-warnings",
+            "--no-progress",
+            "--no-part",
+            "--socket-timeout", "20",
+            "--retries", "2",
+            "--fragment-retries", "2",
+            "--max-filesize", "45M",
+            "--match-filter", "duration <= 480",
+            "--format", "bv*[height<=720]+ba/b[height<=720]/b",
+            "--merge-output-format", "mp4",
+            "--remux-video", "mp4",
+            "--ffmpeg-location", ffmpegPath,
+            "--output", outputTemplate
+        ];
+
+        if (platform === "youtube") {
+            args.push(
+                "--js-runtimes",
+                `node:${process.execPath}`
+            );
+        }
+
+        args.push(videoUrl);
+
+        await runVideoDownloader(binaryPath, args);
+
+        const files = await fs.promises.readdir(tempDir);
+        const videoName = files.find(name =>
+            name.toLowerCase().endsWith(".mp4")
+        );
+
+        if (!videoName) {
+            throw new Error("The downloader did not produce an MP4 video.");
+        }
+
+        const videoPath = path.join(tempDir, videoName);
+        const stats = await fs.promises.stat(videoPath);
+
+        if (!stats.isFile() || stats.size === 0) {
+            throw new Error("The downloaded video file is empty.");
+        }
+
+        if (stats.size > VIDEO_MAX_BYTES) {
+            throw new Error("The video is too large to send through this bot.");
+        }
+
+        return { tempDir, videoPath };
+    } catch (error) {
+        await fs.promises.rm(tempDir, {
+            recursive: true,
+            force: true
+        });
+
+        throw error;
+    }
+}
+
+function registerVideoCommand(registry, commandName) {
+    const platform = commandName === "yt" ? "youtube" : "tiktok";
+
+    registry.register({
+        name: commandName,
+        description: `Download an eligible public ${platform} video into the chat.`,
+        groupOnly: true,
+
+        async execute({ message, rawArgs, reply }) {
+            const input = String(rawArgs || "").trim();
+
+            if (!input) {
+                await reply(
+                    `Usage: .${commandName} video-link`
+                );
+                return;
+            }
+
+            if (input.split(/\s+/).length !== 1) {
+                await reply("Please send one video link at a time.");
+                return;
+            }
+
+            let videoUrl;
+
+            try {
+                videoUrl = validateVideoUrl(input, platform);
+            } catch (error) {
+                await reply(error.message);
+                return;
+            }
+
+            const sender = String(
+                message.senderId ||
+                message.senderPhoneNumber ||
+                "unknown"
+            );
+
+            const chat = String(
+                message.groupId ||
+                message.chatId ||
+                "group"
+            );
+
+            const requestKey = `${chat}:${sender}`;
+
+            if (activeVideoDownloads.has(requestKey)) {
+                await reply("You already have a video downloading. Please wait.");
+                return;
+            }
+
+            if (activeVideoDownloads.size >= 2) {
+                await reply("The video downloader is busy. Please try again shortly.");
+                return;
+            }
+
+            activeVideoDownloads.add(requestKey);
+
+            let result = null;
+
+            try {
+                await reply(
+                    `Downloading your ${platform === "youtube" ? "YouTube" : "TikTok"} video...`
+                );
+
+                result = await downloadVideoFile(platform, videoUrl);
+
+                await reply({
+                    videoPath: result.videoPath,
+                    caption: `🎬 ${platform === "youtube" ? "YouTube" : "TikTok"} video`
+                });
+            } catch (error) {
+                console.error(`[.${commandName}] Video download failed:`, error);
+
+                await reply(
+                    "I couldn't download that video. It may be unavailable, " +
+                    "too large, too long, or restricted by its source. " +
+                    "Please try a publicly accessible video you have permission to share."
+                );
+            } finally {
+                if (result?.tempDir) {
+                    await fs.promises.rm(result.tempDir, {
+                        recursive: true,
+                        force: true
+                    }).catch(error => {
+                        console.error("Video temporary-file cleanup failed:", error);
+                    });
+                }
+
+                activeVideoDownloads.delete(requestKey);
+            }
+        }
+    });
+}
+
 async function searchSong(query) {
     const url = new URL("https://api.openverse.org/v1/audio/");
 
@@ -222,18 +499,8 @@ function registerMediaCommands(registry) {
     });
 
     // YOUTUBE — UNDER MAINTENANCE
-    registry.register({
-        name: "yt",
-        description: "YouTube feature — under maintenance.",
-
-        async execute({ reply }) {
-            await reply(
-                "🚧 RIMURU YOUTUBE\n\n" +
-                "This feature is currently under maintenance.\n" +
-                "Please check again later. 💧"
-            );
-        }
-    });
+    registerVideoCommand(registry, "yt");
+    registerVideoCommand(registry, "ttk");
 
     // PLAY COMMAND
     registry.register({

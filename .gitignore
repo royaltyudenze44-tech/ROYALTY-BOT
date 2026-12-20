@@ -24,3 +24,5 @@ backup-before-fun/
 database/*.db*
 **/*backup*
 **/*.backup-*
+
+bin/

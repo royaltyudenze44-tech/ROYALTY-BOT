@@ -423,6 +423,38 @@ class WhatsAppBaileys {
             );
         }
 
+        // DOWNLOADED VIDEO
+        if (response.videoPath) {
+            const videoPath = path.resolve(response.videoPath);
+
+            if (!fs.existsSync(videoPath)) {
+                throw new Error(`Requested video file was not found: ${videoPath}`);
+            }
+
+            const videoStats = fs.statSync(videoPath);
+
+            if (
+                !videoStats.isFile() ||
+                videoStats.size === 0 ||
+                videoStats.size > 45 * 1024 * 1024
+            ) {
+                throw new Error("Video file is empty or exceeds the sending limit.");
+            }
+
+            await this.socket.sendMessage(
+                chatId,
+                {
+                    video: fs.readFileSync(videoPath),
+                    mimetype: "video/mp4",
+                    caption: response.caption || text || "Downloaded video",
+                    mentions
+                },
+                sendOptions
+            );
+
+            addLog("Downloaded video sent successfully.", "success");
+            return;
+        }
         let imageContent = null;
 
         // LOCAL IMAGE

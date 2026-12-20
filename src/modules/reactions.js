@@ -5,17 +5,17 @@ const {
 
 function registerReactionCommands(registry) {
     const reactions = [
-        { name: "hug", description: "Send a hug reaction.", word: "Hugs" },
-        { name: "wave", description: "Send a waving reaction.", word: "Waves at" },
-        { name: "laugh", description: "Send a laughing reaction.", word: "Laughs with" },
-        { name: "dance", description: "Send a dance reaction.", word: "Dances with" },
-        { name: "cry", description: "Send a crying reaction.", word: "Cries with" },
-        { name: "pat", description: "Send a head-pat reaction.", word: "Pats" },
-        { name: "bonk", description: "Send a bonk reaction.", word: "Bonks" },
-        { name: "kiss", description: "Send a kiss reaction.", word: "Kisses" },
-        { name: "defeat", description: "Send a defeat reaction.", word: "Defeats" },
-        { name: "lick", description: "Send a funny reaction.", word: "Licks" },
-        { name: "punch", description: "Send a punch reaction.", word: "Punches" }
+        { name: "hug", description: "Send an anime hug reaction.", word: "Hugs" },
+        { name: "wave", description: "Send an anime waving reaction.", word: "Waves hello" },
+        { name: "laugh", description: "Send an anime laughing reaction.", word: "Laughs with" },
+        { name: "dance", description: "Send an anime dancing reaction.", word: "Dances with" },
+        { name: "cry", description: "Send an anime crying reaction.", word: "Cries with" },
+        { name: "pat", description: "Send an anime head-pat reaction.", word: "Gives a head pat" },
+        { name: "bonk", description: "Send a playful anime bonk reaction.", word: "Bonks" },
+        { name: "kiss", description: "Send a friendly anime cheek-kiss reaction.", word: "Gives a friendly cheek kiss" },
+        { name: "defeat", description: "Send a playful anime defeat reaction.", word: "Defeats" },
+        { name: "lick", description: "Send a funny anime tasting reaction.", word: "Makes a silly face at" },
+        { name: "punch", description: "Send a playful anime punch reaction.", word: "Playfully punches" }
     ];
 
     for (const reaction of reactions) {
@@ -24,7 +24,7 @@ function registerReactionCommands(registry) {
             description: reaction.description,
 
             async execute({ message, reply }) {
-                const senderId = message.senderMentionId;
+                const senderId = message.senderMentionId || message.senderId;
                 const targetId =
                     message.targetUserId ||
                     message.replyTargetId;
@@ -50,7 +50,7 @@ function registerReactionCommands(registry) {
                 const gif = getReactionGif(reaction.name);
 
                 if (!gif) {
-                    await reply(`⚠️ The ${reaction.name} GIF is currently unavailable.`);
+                    await reply(`The ${reaction.name} GIF is currently unavailable.`);
                     return;
                 }
 
@@ -58,7 +58,7 @@ function registerReactionCommands(registry) {
                 const targetTag = `@${targetId.split("@")[0]}`;
 
                 await reply({
-                    text: `${reaction.word} ${targetTag}`,
+                    text: `${senderTag} ${reaction.word} to ${targetTag}!`,
                     gif,
                     mentions: [...new Set([senderId, targetId])]
                 });
@@ -74,11 +74,11 @@ function registerReactionCommands(registry) {
             const available = getAvailableReactions();
 
             const menu = available.map(item =>
-                `${item.ready ? "✅" : "⏳"} ${item.reaction}: ${item.gifCount} GIF(s)`
+                `${item.ready ? "READY" : "MISSING"} ${item.reaction}: ${item.gifCount} GIF(s)`
             );
 
             await reply(
-                "💧 RIMURU ANIME REACTIONS\n\n" +
+                "ROYALTY ANIME REACTIONS\n\n" +
                 menu.join("\n") +
                 "\n\nReply to someone's message or mention them when using a reaction."
             );

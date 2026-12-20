@@ -5,17 +5,17 @@ const {
 
 function registerReactionCommands(registry) {
     const reactions = [
-        { name: "hug", description: "Send an anime hug reaction.", message: "gives a warm hug 🤗" },
-        { name: "wave", description: "Send an anime waving reaction.", message: "waves hello 👋" },
-        { name: "laugh", description: "Send an anime laughing reaction.", message: "laughs 😂" },
-        { name: "dance", description: "Send an anime dancing reaction.", message: "starts dancing 💃" },
-        { name: "cry", description: "Send an anime crying reaction.", message: "starts crying 😢" },
-        { name: "pat", description: "Send an anime head-pat reaction.", message: "gives a gentle head pat 🥹" },
-        { name: "bonk", description: "Send a playful anime bonk reaction.", message: "delivers a playful bonk 🔨" },
-        { name: "kiss", description: "Send a friendly anime cheek-kiss reaction.", message: "gives a friendly cheek kiss 💋" },
-        { name: "defeat", description: "Send a playful anime defeat reaction.", message: "wins the anime showdown ⚔️" },
-        { name: "lick", description: "Send a funny anime tasting reaction.", message: "makes a silly anime reaction 😋" },
-        { name: "punch", description: "Send a playful anime punch reaction.", message: "throws a playful anime punch 👊" }
+        { name: "hug", description: "Send a hug reaction.", word: "Hugs" },
+        { name: "wave", description: "Send a waving reaction.", word: "Waves at" },
+        { name: "laugh", description: "Send a laughing reaction.", word: "Laughs with" },
+        { name: "dance", description: "Send a dance reaction.", word: "Dances with" },
+        { name: "cry", description: "Send a crying reaction.", word: "Cries with" },
+        { name: "pat", description: "Send a head-pat reaction.", word: "Pats" },
+        { name: "bonk", description: "Send a bonk reaction.", word: "Bonks" },
+        { name: "kiss", description: "Send a kiss reaction.", word: "Kisses" },
+        { name: "defeat", description: "Send a defeat reaction.", word: "Defeats" },
+        { name: "lick", description: "Send a funny reaction.", word: "Licks" },
+        { name: "punch", description: "Send a punch reaction.", word: "Punches" }
     ];
 
     for (const reaction of reactions) {

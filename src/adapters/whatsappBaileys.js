@@ -1233,19 +1233,57 @@ class WhatsAppBaileys {
     // ========================================
 
     start() {
+        const processedMessageIds = new Set();
+
         this.socket.ev.on("messages.upsert", async event => {
             console.log("[WA DIAGNOSTIC] messages.upsert received:", {
                 type: event.type,
                 count: event.messages?.length || 0
             });
 
-            if (event.type !== "notify") {
-                console.log("[WA DIAGNOSTIC] Ignored event type:", event.type);
+            if (!["notify", "append"].includes(event.type)) {
                 return;
             }
 
-            for (const message of event.messages) {
+            for (const message of event.messages || []) {
                 try {
+                    const messageId = message.key?.id;
+                    const remoteJid = message.key?.remoteJid || "";
+
+                    if (!messageId || !message.message) continue;
+
+                    const uniqueId = `${remoteJid}:${messageId}`;
+
+                    if (processedMessageIds.has(uniqueId)) {
+                        continue;
+                    }
+
+                    // Append events can contain old history.
+                    if (event.type === "append") {
+                        const rawTimestamp = message.messageTimestamp;
+                        const seconds = typeof rawTimestamp === "number"
+                            ? rawTimestamp
+                            : rawTimestamp?.toNumber?.() ?? Number(rawTimestamp);
+
+                        const timestampMs = seconds * 1000;
+                        const age = Date.now() - timestampMs;
+
+                        if (
+                            !Number.isFinite(timestampMs) ||
+                            age < -60000 ||
+                            age > 5 * 60 * 1000
+                        ) {
+                            continue;
+                        }
+                    }
+
+                    processedMessageIds.add(uniqueId);
+
+                    if (processedMessageIds.size > 2000) {
+                        const oldest = processedMessageIds.values().next().value;
+                        processedMessageIds.delete(oldest);
+                    }
+
                     await this.handleIncoming(message);
                 } catch (error) {
                     addError(error, "WhatsApp message handling");

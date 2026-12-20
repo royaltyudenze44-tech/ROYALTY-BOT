@@ -26,6 +26,7 @@ const registerToolsCommands = require("./modules/tools");
 const registerActivityCommands = require("./modules/activities");
 const registerCardCommands = require("./modules/cards");
 const registerOnePieceCommands = require("./modules/onePiece");
+const registerDeleteCommands = require("./modules/delete");
 
 const WhatsAppBaileys = require("./adapters/whatsappBaileys");
 
@@ -499,6 +500,7 @@ async function startWhatsApp() {
     registerActivityCommands(registry);
     registerCardCommands(registry);
 registerOnePieceCommands(registry);
+registerDeleteCommands(registry);
     registerChatbotCommands(registry);
 
     const bot = new CommandRunner({

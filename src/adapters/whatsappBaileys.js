@@ -329,6 +329,16 @@ class WhatsAppBaileys {
     // ========================================
 
     async sendReply(chatId, response, quotedMessage = null) {
+        if (
+            response &&
+            typeof response === "object" &&
+            response.delete
+        ) {
+            await this.socket.sendMessage(chatId, {
+                delete: response.delete
+            });
+            return;
+        }
         const shouldQuote = quotedMessage &&
             !(response && typeof response === "object" &&
                 response.unquoted === true);
@@ -1069,6 +1079,15 @@ class WhatsAppBaileys {
             contextInfo.stanzaId &&
             await matchesBotIdentifier(quotedParticipants)
         );
+        const replyTargetMessageKey =
+            isGroup && contextInfo.stanzaId && quotedParticipants.length
+                ? {
+                    remoteJid: chatId,
+                    fromMe: isReplyToBot,
+                    id: contextInfo.stanzaId,
+                    participant: quotedParticipants[0]
+                }
+                : null;
 
         const targetIds = [];
         const targetAdminChecks = [];
@@ -1137,6 +1156,7 @@ class WhatsAppBaileys {
             senderName: pushName,
             senderMentionId: senderPhoneJid || senderIds[0],
             replyTargetId,
+            replyTargetMessageKey,
             replyTargetIsAdmin: isGroup
                 ? this.isGroupAdminFromMetadata(groupMetadata, [replyTargetId])
                 : false,

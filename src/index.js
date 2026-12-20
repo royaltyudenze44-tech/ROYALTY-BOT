@@ -17,6 +17,7 @@ const registerToolsCommands = require("./modules/tools");
 const registerActivityCommands = require("./modules/activities");
 const registerCardCommands = require("./modules/cards");
 const registerOnePieceCommands = require("./modules/onePiece");
+const registerDeleteCommands = require("./modules/delete");
 
 const PREFIX = ".";
 
@@ -37,6 +38,7 @@ registerToolsCommands(registry);
 registerActivityCommands(registry);
 registerCardCommands(registry);
 registerOnePieceCommands(registry);
+registerDeleteCommands(registry);
 
 // Initialize command handler.
 const bot = new CommandRunner({

@@ -58,7 +58,7 @@ function registerReactionCommands(registry) {
                 const targetTag = `@${targetId.split("@")[0]}`;
 
                 await reply({
-                    text: `${senderTag} ${reaction.message} to ${targetTag}!`,
+                    text: `${reaction.word} ${targetTag}`,
                     gif,
                     mentions: [...new Set([senderId, targetId])]
                 });

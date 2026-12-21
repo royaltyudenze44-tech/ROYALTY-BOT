@@ -1,51 +1,123 @@
+"use strict";
+
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const os = require("node:os");
+const { spawnSync } = require("node:child_process");
 
 async function main() {
     const platform = process.platform;
 
-    if (!["win32", "linux"].includes(platform)) {
-        throw new Error(`Unsupported downloader platform: ${platform}`);
-    }
+    let asset;
+    let outputName;
 
-    const YTDlpWrap = require("yt-dlp-wrap-plus").default;
-
-    if (!YTDlpWrap || typeof YTDlpWrap.downloadFromGithub !== "function") {
-        throw new Error("The yt-dlp installer package API is unavailable.");
+    if (platform === "win32") {
+        asset = "yt-dlp.exe";
+        outputName = "yt-dlp.exe";
+    } else if (platform === "linux") {
+        asset = "yt-dlp_linux";
+        outputName = "yt-dlp";
+    } else if (platform === "darwin") {
+        asset = "yt-dlp_macos";
+        outputName = "yt-dlp";
+    } else {
+        throw new Error(`Unsupported platform: ${platform}`);
     }
 
     const binDir = path.resolve(__dirname, "..", "bin");
+    const output = path.join(binDir, outputName);
+    const temporary = `${output}.download`;
+
     fs.mkdirSync(binDir, { recursive: true });
 
-    const binaryPath = path.join(
-        binDir,
-        platform === "win32" ? "yt-dlp.exe" : "yt-dlp"
-    );
+    console.log(`Installing official yt-dlp binary for ${platform}...`);
 
-    console.log(`Installing standalone yt-dlp for ${platform}...`);
+    const url =
+        `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${asset}`;
 
-    await YTDlpWrap.downloadFromGithub(
-        binaryPath,
-        "",
-        platform,
-        platform === "linux"
-    );
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 180000);
 
-    if (!fs.existsSync(binaryPath)) {
-        throw new Error("yt-dlp download finished without creating the binary.");
+    try {
+        const response = await fetch(url, {
+            redirect: "follow",
+            signal: controller.signal
+        });
+
+        if (!response.ok || !response.body) {
+            throw new Error(`Download failed: HTTP ${response.status}`);
+        }
+
+        const file = fs.createWriteStream(temporary);
+
+        await new Promise((resolve, reject) => {
+            const reader = response.body.getReader();
+
+            async function pump() {
+                try {
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+
+                        if (!file.write(Buffer.from(value))) {
+                            await new Promise(resolveDrain =>
+                                file.once("drain", resolveDrain)
+                            );
+                        }
+                    }
+
+                    file.end();
+                    file.once("finish", resolve);
+                    file.once("error", reject);
+                } catch (error) {
+                    file.destroy();
+                    reject(error);
+                }
+            }
+
+            file.on("error", reject);
+            pump();
+        });
+
+        const stats = fs.statSync(temporary);
+
+        if (stats.size < 1024 * 1024) {
+            throw new Error(`Downloaded binary is unexpectedly small: ${stats.size} bytes`);
+        }
+
+        if (platform !== "win32") {
+            fs.chmodSync(temporary, 0o755);
+        }
+
+        const check = spawnSync(temporary, ["--version"], {
+            encoding: "utf8",
+            timeout: 30000,
+            windowsHide: true
+        });
+
+        if (check.error || check.status !== 0) {
+            throw new Error(
+                `Downloaded binary failed its version check: ${
+                    check.error?.message || check.stderr || check.status
+                }`
+            );
+        }
+
+        if (fs.existsSync(output)) {
+            fs.unlinkSync(output);
+        }
+
+        fs.renameSync(temporary, output);
+
+        console.log(`yt-dlp installed successfully: ${check.stdout.trim()}`);
+        console.log(`Binary: ${output}`);
+    } finally {
+        clearTimeout(timeout);
+
+        if (fs.existsSync(temporary)) {
+            fs.unlinkSync(temporary);
+        }
     }
-
-    if (platform === "linux") {
-        fs.chmodSync(binaryPath, 0o755);
-    }
-
-    const version = execFileSync(binaryPath, ["--version"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"]
-    }).trim();
-
-    console.log(`Standalone yt-dlp installed successfully: ${version}`);
 }
 
 main().catch(error => {

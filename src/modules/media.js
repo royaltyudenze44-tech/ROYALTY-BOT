@@ -43,6 +43,33 @@ function validateVideoUrl(input, platform) {
     return url.toString();
 }
 
+async function getYoutubePreview(videoUrl) {
+    const endpoint = new URL("https://www.youtube.com/oembed");
+    endpoint.searchParams.set("url", videoUrl);
+    endpoint.searchParams.set("format", "json");
+
+    const response = await fetch(endpoint, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(15000)
+    });
+
+    if (!response.ok) {
+        throw new Error(`YouTube preview unavailable: HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    if (!data.title || !data.author_name || !data.thumbnail_url) {
+        throw new Error("YouTube returned incomplete preview information.");
+    }
+
+    return {
+        title: String(data.title),
+        channel: String(data.author_name),
+        thumbnailUrl: String(data.thumbnail_url)
+    };
+}
+
 function runVideoDownloader(binary, args) {
     return new Promise((resolve, reject) => {
         const child = spawn(binary, args, {
@@ -191,7 +218,7 @@ function registerVideoCommand(registry, commandName) {
 
     registry.register({
         name: commandName,
-        description: `Download an eligible public ${platform} video into the chat.`,
+        description: platform === "youtube" ? "Preview a YouTube video with its thumbnail and watch link." : "Download an eligible public TikTok video into the chat.",
         groupOnly: true,
 
         async execute({ message, rawArgs, reply }) {
@@ -215,6 +242,33 @@ function registerVideoCommand(registry, commandName) {
                 videoUrl = validateVideoUrl(input, platform);
             } catch (error) {
                 await reply(error.message);
+                return;
+            }
+
+            if (platform === "youtube") {
+                try {
+                    const preview = await getYoutubePreview(videoUrl);
+
+                    await reply({
+                        imageUrl: preview.thumbnailUrl,
+                        text:
+                            "YOUTUBE VIDEO PREVIEW\n\n" +
+                            `Title: ${preview.title}\n` +
+                            `Channel: ${preview.channel}\n\n` +
+                            `Watch: ${videoUrl}`
+                    });
+                } catch (error) {
+                    console.error(
+                        "[.yt] YouTube preview failed:",
+                        String(error?.message || error).slice(0, 500)
+                    );
+
+                    await reply(
+                        "I couldn't load the YouTube preview right now.\n\n" +
+                        `Watch here: ${videoUrl}`
+                    );
+                }
+
                 return;
             }
 

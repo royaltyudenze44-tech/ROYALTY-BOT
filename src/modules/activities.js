@@ -105,7 +105,7 @@ function registerActivityCommands(registry) {
 
             await sendMentionList(
                 members,
-                "🏆 RIMURU — TOP MEMBERS",
+                "🏆 TOP MEMBERS",
                 "No group activity has been recorded yet.",
                 reply
             );

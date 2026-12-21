@@ -258,13 +258,30 @@ function registerVideoCommand(registry, commandName) {
                     caption: `🎬 ${platform === "youtube" ? "YouTube" : "TikTok"} video`
                 });
             } catch (error) {
-                console.error(`[.${commandName}] Video download failed:`, error);
+                const errorMessage = String(error?.message || error);
 
-                await reply(
-                    "I couldn't download that video. It may be unavailable, " +
-                    "too large, too long, or restricted by its source. " +
-                    "Please try a publicly accessible video you have permission to share."
+                const youtubeVerificationBlocked =
+                    platform === "youtube" &&
+                    /sign in to confirm|not a bot|confirm you(?:'|’)re not a bot/i.test(errorMessage);
+
+                console.error(
+                    `[.${commandName}] Video download failed:`,
+                    errorMessage.slice(0, 1500)
                 );
+
+                if (youtubeVerificationBlocked) {
+                    await reply(
+                        "YouTube is currently refusing download requests from the bot's server " +
+                        "because of its automated-request verification. " +
+                        "This is not a problem with your video link. Please try again later."
+                    );
+                } else {
+                    await reply(
+                        "I couldn't download that video. It may be unavailable, " +
+                        "too large, too long, or restricted by its source. " +
+                        "Please try a publicly accessible video you have permission to share."
+                    );
+                }
             } finally {
                 if (result?.tempDir) {
                     await fs.promises.rm(result.tempDir, {

@@ -70,6 +70,109 @@ async function getYoutubePreview(videoUrl) {
     };
 }
 
+function validateCreatorVideoUrl(input) {
+    let url;
+
+    try {
+        url = new URL(String(input || "").trim());
+    } catch {
+        throw new Error("Please provide a valid direct MP4 video URL.");
+    }
+
+    if (url.protocol !== "https:" || url.username || url.password) {
+        throw new Error("The video URL must use HTTPS.");
+    }
+
+    const allowedHosts = String(process.env.YT_DIRECT_HOSTS || "")
+        .split(",")
+        .map(host => host.trim().toLowerCase())
+        .filter(Boolean);
+
+    if (!allowedHosts.length) {
+        throw new Error("Direct video hosting is not configured. Configure YT_DIRECT_HOSTS.");
+    }
+
+    if (!allowedHosts.includes(url.hostname.toLowerCase())) {
+        throw new Error("This video host is not approved. Add its domain to YT_DIRECT_HOSTS.");
+    }
+
+    return url.toString();
+}
+
+async function downloadCreatorVideo(videoUrl) {
+    const tempDir = await fs.promises.mkdtemp(
+        path.join(os.tmpdir(), "royalty-creator-video-")
+    );
+
+    try {
+        const response = await fetch(videoUrl, {
+            redirect: "error",
+            headers: { Accept: "video/mp4" },
+            signal: AbortSignal.timeout(VIDEO_TIMEOUT_MS)
+        });
+
+        if (!response.ok) {
+            throw new Error(`Video host returned HTTP ${response.status}.`);
+        }
+
+        const contentType = String(
+            response.headers.get("content-type") || ""
+        ).split(";")[0].trim().toLowerCase();
+
+        if (contentType !== "video/mp4") {
+            throw new Error("The supplied URL did not return an MP4 video.");
+        }
+
+        const declaredSize = Number(response.headers.get("content-length") || 0);
+
+        if (declaredSize > VIDEO_MAX_BYTES) {
+            throw new Error("The video exceeds the 45 MB sending limit.");
+        }
+
+        if (!response.body) {
+            throw new Error("The video host returned an empty response.");
+        }
+
+        const reader = response.body.getReader();
+        const chunks = [];
+        let totalBytes = 0;
+
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                totalBytes += value.byteLength;
+
+                if (totalBytes > VIDEO_MAX_BYTES) {
+                    await reader.cancel();
+                    throw new Error("The video exceeds the 45 MB sending limit.");
+                }
+
+                chunks.push(Buffer.from(value));
+            }
+        } finally {
+            reader.releaseLock();
+        }
+
+        const videoBuffer = Buffer.concat(chunks);
+
+        if (
+            videoBuffer.length < 12 ||
+            videoBuffer.toString("ascii", 4, 8) !== "ftyp"
+        ) {
+            throw new Error("The downloaded file is not a valid MP4 video.");
+        }
+
+        const videoPath = path.join(tempDir, "video.mp4");
+        await fs.promises.writeFile(videoPath, videoBuffer);
+
+        return { tempDir, videoPath };
+    } catch (error) {
+        await fs.promises.rm(tempDir, { recursive: true, force: true });
+        throw error;
+    }
+}
 function runVideoDownloader(binary, args) {
     return new Promise((resolve, reject) => {
         const child = spawn(binary, args, {
@@ -218,7 +321,7 @@ function registerVideoCommand(registry, commandName) {
 
     registry.register({
         name: commandName,
-        description: platform === "youtube" ? "Preview a YouTube video with its thumbnail and watch link." : "Download an eligible public TikTok video into the chat.",
+        description: platform === "youtube" ? "Send a creator-hosted MP4 video into the group." : "Download an eligible public TikTok video into the chat.",
         groupOnly: true,
 
         async execute({ message, rawArgs, reply }) {
@@ -239,36 +342,9 @@ function registerVideoCommand(registry, commandName) {
             let videoUrl;
 
             try {
-                videoUrl = validateVideoUrl(input, platform);
+                videoUrl = platform === "youtube" ? validateCreatorVideoUrl(input) : validateVideoUrl(input, platform);
             } catch (error) {
                 await reply(error.message);
-                return;
-            }
-
-            if (platform === "youtube") {
-                try {
-                    const preview = await getYoutubePreview(videoUrl);
-
-                    await reply({
-                        imageUrl: preview.thumbnailUrl,
-                        text:
-                            "YOUTUBE VIDEO PREVIEW\n\n" +
-                            `Title: ${preview.title}\n` +
-                            `Channel: ${preview.channel}\n\n` +
-                            `Watch: ${videoUrl}`
-                    });
-                } catch (error) {
-                    console.error(
-                        "[.yt] YouTube preview failed:",
-                        String(error?.message || error).slice(0, 500)
-                    );
-
-                    await reply(
-                        "I couldn't load the YouTube preview right now.\n\n" +
-                        `Watch here: ${videoUrl}`
-                    );
-                }
-
                 return;
             }
 
@@ -305,7 +381,7 @@ function registerVideoCommand(registry, commandName) {
                     `Downloading your ${platform === "youtube" ? "YouTube" : "TikTok"} video...`
                 );
 
-                result = await downloadVideoFile(platform, videoUrl);
+                result = platform === "youtube" ? await downloadCreatorVideo(videoUrl) : await downloadVideoFile(platform, videoUrl);
 
                 await reply({
                     videoPath: result.videoPath,

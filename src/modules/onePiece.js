@@ -154,6 +154,14 @@ function getPlayer(message) {
     }
 
     const pirateKing = isPirateKing(message);
+
+    console.log("[ONE PIECE PIRATE KING CHECK]", {
+        pirateKing,
+        ownerFlag: message.isBotOwner === true,
+        senderPhonePresent: Boolean(message.senderPhoneNumber),
+        senderLidPresent: Boolean(message.senderLid),
+        senderIdDomain: String(message.senderId || "").split("@").pop() || null
+    });
     const name = pirateKing
         ? "ROYALTY"
         : String(message.senderName || "Pirate").slice(0, 40);

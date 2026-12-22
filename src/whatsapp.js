@@ -11,6 +11,7 @@ const {
 const qrcode = require("qrcode-terminal");
 const QRCode = require("qrcode");
 const path = require("path");
+const { getOrCreateGroup } = require("./core/databaseManager");
 
 const CommandRegistry = require("./core/commandRegistry");
 const CommandRunner = require("./core/commandHandler");
@@ -242,8 +243,46 @@ async function createWhatsAppSocket(bot) {
                 );
             }
 
-            // Ignore events where someone other than Lucy was added.
-            if (!lucyWasAdded) return;
+            // Welcome ordinary members when they join.
+            // Lucy's own introduction is handled separately below.
+            if (!lucyWasAdded) {
+                const joiningMembers = addedIdentifiers.filter(
+                    identifier =>
+                        !normalizedBotIds.has(normalizeJid(identifier))
+                );
+
+                if (joiningMembers.length) {
+                    const metadata = await socket.groupMetadata(groupId);
+                    const groupName = metadata?.subject || "this group";
+                    const group = getOrCreateGroup(groupId, groupName);
+
+                    if (Number(group?.welcome_enabled) === 1) {
+                        const template =
+                            group.welcome_message ||
+                            "Welcome {user} to {group}! 💧";
+
+                        const welcomeText = joiningMembers.map(identifier => {
+                            const mention = `@${identifier.split("@")[0]}`;
+
+                            return template
+                                .replace(/\{user\}/gi, mention)
+                                .replace(/\{group\}/gi, groupName);
+                        }).join("\n\n");
+
+                        await socket.sendMessage(groupId, {
+                            text: welcomeText,
+                            mentions: joiningMembers
+                        });
+
+                        addLog(
+                            `Welcome message sent for ${joiningMembers.length} new member(s).`,
+                            "success"
+                        );
+                    }
+                }
+
+                return;
+            }
 
             const now = Date.now();
 

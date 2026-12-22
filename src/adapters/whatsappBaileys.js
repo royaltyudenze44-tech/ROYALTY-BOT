@@ -564,13 +564,20 @@ class WhatsAppBaileys {
     }
 
     isBotOwner(senderPhoneNumber) {
-        const ownerNumber = String(
-            process.env.OWNER_NUMBER || ""
-        ).replace(/\D/g, "");
+        const normalize = value => {
+            let digits = String(value || "").replace(/\D/g, "");
 
-        const senderNumber = String(
-            senderPhoneNumber || ""
-        ).replace(/\D/g, "");
+            if (digits.startsWith("234")) {
+                digits = "0" + digits.slice(3);
+            } else if (digits.length === 10 && digits.startsWith("8")) {
+                digits = "0" + digits;
+            }
+
+            return digits;
+        };
+
+        const ownerNumber = normalize(process.env.OWNER_NUMBER);
+        const senderNumber = normalize(senderPhoneNumber);
 
         return Boolean(
             ownerNumber &&

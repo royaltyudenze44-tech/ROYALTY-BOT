@@ -1798,7 +1798,7 @@ function registerOnePieceCommands(registry) {
                     );
                 }
 
-                if (action) {
+                if (action && !opponentId) {
                     return reply(
                         "⚔️ PVP COMMANDS\n\n" +
                         ".pvp @player — Challenge a player\n" +

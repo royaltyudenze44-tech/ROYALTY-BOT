@@ -131,6 +131,11 @@ function normalizePiratePhone(value) {
 }
 
 function isPirateKing(message) {
+    // The adapter sets this only after verifying the sender as the bot owner.
+    if (message && message.isBotOwner === true) {
+        return true;
+    }
+
     const candidates = [
         message && message.senderPhoneNumber,
         message && message.senderId

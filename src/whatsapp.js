@@ -112,6 +112,7 @@ async function createWhatsAppSocket(bot) {
         auth: authState,
         syncFullHistory: false,
         markOnlineOnConnect: false,
+        fireInitQueries: false,
 
     });
 

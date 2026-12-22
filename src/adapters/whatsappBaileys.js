@@ -854,11 +854,14 @@ class WhatsAppBaileys {
         const rawSenderIds = isGroup
             ? [
                 message.key.participant,
-                message.key.participantAlt
+                message.key.participantAlt,
+                message.key.participantPn,
+                message.key.senderPn
             ]
             : [
                 message.key.remoteJid,
-                message.key.remoteJidAlt
+                message.key.remoteJidAlt,
+                message.key.senderPn
             ];
 
         const senderIds = rawSenderIds.filter(Boolean);

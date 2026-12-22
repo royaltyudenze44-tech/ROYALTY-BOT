@@ -44,6 +44,8 @@ db.exec(`
     ON op_players(level DESC, xp DESC);
 `);
 
+db.exec("CREATE TABLE IF NOT EXISTS op_battles (user_id TEXT PRIMARY KEY, enemy_name TEXT NOT NULL, enemy_hp INTEGER NOT NULL, enemy_max_hp INTEGER NOT NULL, player_hp INTEGER NOT NULL, player_max_hp INTEGER NOT NULL, player_mp INTEGER NOT NULL, player_max_mp INTEGER NOT NULL, mission_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS op_haki_state (user_id TEXT PRIMARY KEY, active_type TEXT, active_turns INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS op_bounty_cooldowns (user_id TEXT PRIMARY KEY, last_award INTEGER NOT NULL DEFAULT 0);");
+
 const ISLANDS = {
     starter: {
         name: "Starter Village",
@@ -108,6 +110,32 @@ const FRUITS = [
     "Magma"
 ];
 
+function normalizePiratePhone(value) {
+    let digits = String(value || "")
+        .split("@")[0]
+        .split(":")[0]
+        .replace(/\D/g, "");
+
+    if (digits.startsWith("234")) {
+        digits = "0" + digits.slice(3);
+    } else if (digits.length === 10 && digits.startsWith("8")) {
+        digits = "0" + digits;
+    }
+
+    return digits;
+}
+
+function isPirateKing(message) {
+    const candidates = [
+        message && message.senderPhoneNumber,
+        message && message.senderId
+    ];
+
+    return candidates.some(value =>
+        normalizePiratePhone(value) === "08128170886"
+    );
+}
+
 function getPlayer(message) {
     const id = String(message.senderId || "");
 
@@ -115,16 +143,24 @@ function getPlayer(message) {
         throw new Error("Could not identify your WhatsApp account.");
     }
 
-    const name = String(message.senderName || "Pirate").slice(0, 40);
+    const pirateKing = isPirateKing(message);
+    const name = pirateKing
+        ? "ROYALTY"
+        : String(message.senderName || "Pirate").slice(0, 40);
 
-    db.prepare(`
-        INSERT OR IGNORE INTO op_players (user_id, username)
-        VALUES (?, ?)
-    `).run(id, name);
+    db.prepare(
+        "INSERT OR IGNORE INTO op_players (user_id, username) VALUES (?, ?)"
+    ).run(id, name);
 
-    db.prepare(`
-        UPDATE op_players SET username = ? WHERE user_id = ?
-    `).run(name, id);
+    if (pirateKing) {
+        db.prepare(
+            "UPDATE op_players SET username = 'ROYALTY', bounty = 5564800000 WHERE user_id = ?"
+        ).run(id);
+    } else {
+        db.prepare(
+            "UPDATE op_players SET username = ? WHERE user_id = ?"
+        ).run(name, id);
+    }
 
     return db.prepare(
         "SELECT * FROM op_players WHERE user_id = ?"
@@ -381,6 +417,50 @@ async function createWantedPoster(player, message) {
 
     return outputPath;
 }
+function healthBar(current, maximum, width = 12) {
+    const ratio = maximum > 0
+        ? Math.max(0, Math.min(1, current / maximum))
+        : 0;
+
+    const filled = Math.round(ratio * width);
+
+    return "█".repeat(filled) + "░".repeat(width - filled);
+}
+
+function getHakiState(userId) {
+    db.prepare(
+        "INSERT OR IGNORE INTO op_haki_state (user_id) VALUES (?)"
+    ).run(userId);
+
+    return db.prepare(
+        "SELECT * FROM op_haki_state WHERE user_id = ?"
+    ).get(userId);
+}
+
+function battleDisplay(battle) {
+    const haki = getHakiState(battle.user_id);
+
+    const hakiText = haki.active_type && haki.active_turns > 0
+        ? haki.active_type.toUpperCase() + " — " +
+            haki.active_turns + " turns remaining"
+        : "Inactive";
+
+    return (
+        "👹 " + battle.enemy_name + "\n" +
+        "❤️ Enemy HP: " + battle.enemy_hp + "/" +
+            battle.enemy_max_hp + "\n" +
+        healthBar(battle.enemy_hp, battle.enemy_max_hp) + "\n\n" +
+        "🏴‍☠️ YOUR HEALTH\n" +
+        "❤️ " + battle.player_hp + "/" +
+            battle.player_max_hp + "\n" +
+        healthBar(battle.player_hp, battle.player_max_hp) + "\n\n" +
+        "💧 MP: " + battle.player_mp + "/" +
+            battle.player_max_mp + "\n" +
+        healthBar(battle.player_mp, battle.player_max_mp) + "\n\n" +
+        "🔥 Haki: " + hakiText
+    );
+}
+
 function registerOnePieceCommands(registry) {
     const names = {};
 
@@ -427,11 +507,11 @@ function registerOnePieceCommands(registry) {
             `📜 .${names.mission} — View available missions\n` +
             `✅ .${names.accept} mission-id — Accept a mission\n` +
             `⚔️ .${names.fight} — Fight an enemy\n` +
-            `📊 .${names.profile} — View your pirate profile\n` +
-            `🎒 .${names.inventory} — View your inventory\n` +
+            `📊 .${names.pirateprofile} — View your pirate profile\n` +
+            `🎒 .${names.pirateinventory} — View your inventory\n` +
             `🍈 .${names.fruit} — Discover a Devil Fruit\n` +
             `🔥 .${names.haki} — Train your Haki\n` +
-            `🏆 .${names.leaderboard} — Top pirates\n` +
+            `🏆 .${names.pirateboard} — Top pirates\n` +
             `💰 .${names.bounty} — Generate your Wanted poster\n\n` +
             "💰 Starting Berries: 500\n" +
             "⚓ Starting level: 1"
@@ -685,74 +765,343 @@ function registerOnePieceCommands(registry) {
 
     register(
         "fight",
-        "Fight an enemy and earn RPG rewards.",
-        async ({ message, reply }) => {
+        "Start a battle or choose your next combat action.",
+        async ({ message, rawArgs, reply }) => {
             const player = getPlayer(message);
             const island = getIsland(player);
+            const action = String(rawArgs || "").trim().toLowerCase();
 
-            const active = db.prepare(`
-                SELECT * FROM op_missions
-                WHERE user_id = ? AND status = 'active'
-                ORDER BY mission_id LIMIT 1
-            `).get(player.user_id);
+            let battle = db.prepare(
+                "SELECT * FROM op_battles WHERE user_id = ?"
+            ).get(player.user_id);
 
-            const mission = active ? MISSIONS[active.mission_id] : null;
+            if (!battle) {
+                const active = db.prepare(
+                    "SELECT * FROM op_missions WHERE user_id = ? AND status = 'active' ORDER BY mission_id LIMIT 1"
+                ).get(player.user_id);
 
-            const enemy = mission && mission.island === player.island
-                ? mission.enemy
-                : island.enemies[
-                    Math.floor(Math.random() * island.enemies.length)
-                ];
+                const mission = active &&
+                    MISSIONS[active.mission_id] &&
+                    MISSIONS[active.mission_id].island === player.island
+                    ? MISSIONS[active.mission_id]
+                    : null;
 
-            const levels = addProgress(player, island.xp, island.reward);
+                const enemyName = mission
+                    ? mission.enemy
+                    : island.enemies[
+                        Math.floor(Math.random() * island.enemies.length)
+                    ];
 
-            db.prepare(`
-                UPDATE op_players
-                SET kills = kills + 1, bounty = bounty + 25
-                WHERE user_id = ?
-            `).run(player.user_id);
+                const enemyMaxHp = 100 + player.level * 18;
+                const playerMaxHp = 160 + player.level * 15;
+                const maxMp = 100 + player.level * 5;
 
-            let missionText = "";
+                db.prepare(
+                    "INSERT INTO op_battles (user_id, enemy_name, enemy_hp, enemy_max_hp, player_hp, player_max_hp, player_mp, player_max_mp, mission_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                ).run(
+                    player.user_id,
+                    enemyName,
+                    enemyMaxHp,
+                    enemyMaxHp,
+                    playerMaxHp,
+                    playerMaxHp,
+                    maxMp,
+                    maxMp,
+                    mission ? active.mission_id : null
+                );
 
-            if (mission && mission.island === player.island) {
-                const next = active.progress + 1;
+                battle = db.prepare(
+                    "SELECT * FROM op_battles WHERE user_id = ?"
+                ).get(player.user_id);
 
-                if (next >= mission.target) {
-                    db.prepare(`
-                        UPDATE op_missions
-                        SET progress = ?, status = 'completed'
-                        WHERE user_id = ? AND mission_id = ?
-                    `).run(next, player.user_id, active.mission_id);
+                
+            }
 
-                    addProgress(getPlayer(message), mission.xp, mission.reward);
+            if (!action || action === "start") {
+                return reply(
+                    "⚔️ CURRENT BATTLE\n\n" +
+                    battleDisplay(battle) +
+                    "\n\n.fight attack\n.fight defend\n" +
+                    ".fight special\n.fight flee"
+                );
+            }
 
-                    missionText =
-                        "\n\n🏆 MISSION COMPLETE!\n" +
-                        mission.name + "\n" +
-                        "💰 +" + mission.reward + " Berries\n" +
-                        "✨ +" + mission.xp + " XP";
+            const aliases = {
+                a: "attack",
+                d: "defend",
+                s: "special",
+                f: "flee"
+            };
+
+            const move = aliases[action] || action;
+
+            if (!["attack", "defend", "special", "flee"].includes(move)) {
+                return reply(
+                    "❌ Choose attack, defend, special or flee."
+                );
+            }
+
+            if (move === "flee") {
+                if (Math.random() < 0.65) {
+                    db.prepare(
+                        "DELETE FROM op_battles WHERE user_id = ?"
+                    ).run(player.user_id);
+
+                    return reply(
+                        "💨 You escaped from " + battle.enemy_name +
+                        ".\nNo victory rewards earned."
+                    );
+                }
+
+                return reply(
+                    "❌ Escape failed! " + battle.enemy_name +
+                    " blocks your path."
+                );
+            }
+
+            let enemyHp = battle.enemy_hp;
+            let playerHp = battle.player_hp;
+            let playerMp = battle.player_mp;
+            let result = "";
+
+            const defending = move === "defend";
+            const haki = getHakiState(player.user_id);
+
+            const activeHaki = haki.active_turns > 0
+                ? haki.active_type
+                : null;
+
+            const armament = Number(player.armament || 0);
+            const observation = Number(player.observation || 0);
+
+            if (move === "attack") {
+                let damage =
+                    20 + player.level * 3 +
+                    Math.floor(Math.random() * 13);
+
+                if (activeHaki === "armament") {
+                    damage += armament * 4;
+                    result += "🔥 Armament Haki strengthens your attack!\n";
+                }
+
+                enemyHp = Math.max(0, enemyHp - damage);
+                result += "⚔️ You dealt " + damage + " damage!\n";
+            }
+
+            if (defending) {
+                result =
+                    "🛡️ You take a defensive stance!\n" +
+                    "Incoming damage will be reduced.\n";
+            }
+
+            if (move === "special") {
+                if (!activeHaki) {
+                    return reply(
+                        "⚠️ You need active Haki for a special attack.\n" +
+                        "Activate it with .haki or .haki observation."
+                    );
+                }
+
+                if (playerMp < 30) {
+                    return reply("💧 You need 30 MP for a special attack.");
+                }
+
+                let damage =
+                    42 + player.level * 5 +
+                    Math.floor(Math.random() * 16);
+
+                if (activeHaki === "armament") {
+                    damage += armament * 12;
+                    result += "🔥 ARMAMENT HAKI — POWER AMPLIFIED!\n";
                 } else {
-                    db.prepare(`
-                        UPDATE op_missions SET progress = ?
-                        WHERE user_id = ? AND mission_id = ?
-                    `).run(next, player.user_id, active.mission_id);
+                    damage += observation * 5;
+                    result += "👁️ OBSERVATION HAKI — PREDICTIVE STRIKE!\n";
+                }
 
-                    missionText =
-                        "\n📜 Mission progress: " + next +
-                        "/" + mission.target;
+                enemyHp = Math.max(0, enemyHp - damage);
+                playerMp -= 30;
+
+                result += "🌪️ Special attack dealt " + damage + " damage!\n";
+            }
+
+            if (enemyHp > 0) {
+                const enemyDamage =
+                    10 + Math.floor(Math.random() * 11) +
+                    Math.floor(player.level / 5);
+
+                let received = enemyDamage;
+
+                if (defending) {
+                    received = Math.max(1, Math.floor(enemyDamage * 0.4));
+                    result += "🛡️ Your guard reduces the incoming attack!\n";
+                } else if (activeHaki === "observation") {
+                    const dodgeChance = Math.min(
+                        0.70,
+                        0.20 + observation * 0.05
+                    );
+
+                    if (Math.random() < dodgeChance) {
+                        received = 0;
+
+                        const counterDamage =
+                            6 + observation * 3 +
+                            Math.floor(Math.random() * 8);
+
+                        enemyHp = Math.max(0, enemyHp - counterDamage);
+
+                        result +=
+                            "👁️ OBSERVATION HAKI!\n" +
+                            "You predicted and dodged the attack!\n" +
+                            "⚡ Counterattack dealt " +
+                            counterDamage + " damage!\n";
+                    }
+                }
+
+                playerHp = Math.max(0, playerHp - received);
+
+                if (received > 0) {
+                    result +=
+                        "👹 " + battle.enemy_name + " counterattacks!\n" +
+                        "❤️ Damage received: " + received + "\n";
                 }
             }
 
+            if (haki.active_turns > 0) {
+                db.prepare(
+                    "UPDATE op_haki_state SET active_turns = MAX(0, active_turns - 1), active_type = CASE WHEN active_turns <= 1 THEN NULL ELSE active_type END WHERE user_id = ?"
+                ).run(player.user_id);
+            }
+
+            /* Victory is checked after Observation Haki counterattacks. */
+
+            if (enemyHp <= 0) {
+                const fresh = getPlayer(message);
+                const levels = addProgress(fresh, island.xp, island.reward);
+
+                const now = Date.now();
+
+                const cooldown = db.prepare(
+                    "SELECT last_award FROM op_bounty_cooldowns WHERE user_id = ?"
+                ).get(player.user_id);
+
+                const bountyEligible = !cooldown ||
+                    now - Number(cooldown.last_award) >= 10 * 60 * 1000;
+
+                const bountyAward = bountyEligible
+                    ? 10 + Math.floor(Math.random() * 16)
+                    : 0;
+
+                db.prepare(
+                    "UPDATE op_players SET kills = kills + 1 WHERE user_id = ?"
+                ).run(player.user_id);
+
+                if (bountyEligible) {
+                    db.prepare(
+                        "INSERT INTO op_bounty_cooldowns (user_id, last_award) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET last_award = excluded.last_award"
+                    ).run(player.user_id, now);
+
+                    if (!isPirateKing(message)) {
+                        db.prepare(
+                            "UPDATE op_players SET bounty = bounty + ? WHERE user_id = ?"
+                        ).run(bountyAward, player.user_id);
+                    }
+                }
+
+                let missionText = "";
+
+                if (battle.mission_id) {
+                    const mission = MISSIONS[battle.mission_id];
+
+                    const current = db.prepare(
+                        "SELECT * FROM op_missions WHERE user_id = ? AND mission_id = ?"
+                    ).get(player.user_id, battle.mission_id);
+
+                    if (mission && current && current.status === "active") {
+                        const next = current.progress + 1;
+
+                        if (next >= mission.target) {
+                            db.prepare(
+                                "UPDATE op_missions SET progress = ?, status = 'completed' WHERE user_id = ? AND mission_id = ?"
+                            ).run(next, player.user_id, battle.mission_id);
+
+                            addProgress(
+                                getPlayer(message),
+                                mission.xp,
+                                mission.reward
+                            );
+
+                            missionText =
+                                "\n\n🏆 MISSION COMPLETE!\n" +
+                                mission.name +
+                                "\n💰 +" + mission.reward + " Berries" +
+                                "\n✨ +" + mission.xp + " XP";
+                        } else {
+                            db.prepare(
+                                "UPDATE op_missions SET progress = ? WHERE user_id = ? AND mission_id = ?"
+                            ).run(next, player.user_id, battle.mission_id);
+
+                            missionText =
+                                "\n📜 Mission progress: " +
+                                next + "/" + mission.target;
+                        }
+                    }
+                }
+
+                db.prepare(
+                    "DELETE FROM op_battles WHERE user_id = ?"
+                ).run(player.user_id);
+
+                const bountyText = isPirateKing(message)
+                    ? "\n☠️ Pirate King bounty: 5,564,800,000 Berries"
+                    : bountyAward
+                        ? "\n☠️ +" + bountyAward + " Bounty"
+                        : "\n☠️ Bounty reward on cooldown.";
+
+                return reply(
+                    result +
+                    "\n\n🏆 ENEMY DEFEATED!\n" +
+                    "✨ +" + island.xp + " XP\n" +
+                    "💰 +" + island.reward + " Berries" +
+                    bountyText +
+                    (levels
+                        ? "\n🎉 LEVEL UP! New level: " +
+                            (fresh.level + levels)
+                        : "") +
+                    missionText
+                );
+            }
+
+            if (playerHp <= 0) {
+                db.prepare(
+                    "DELETE FROM op_battles WHERE user_id = ?"
+                ).run(player.user_id);
+
+                return reply(
+                    result +
+                    "\n\n💀 DEFEATED!\n" +
+                    battle.enemy_name +
+                    " won this battle. No victory rewards earned."
+                );
+            }
+
+            db.prepare(
+                "UPDATE op_battles SET enemy_hp = ?, player_hp = ?, player_mp = ? WHERE user_id = ?"
+            ).run(
+                enemyHp,
+                playerHp,
+                playerMp,
+                player.user_id
+            );
+
+            battle = db.prepare(
+                "SELECT * FROM op_battles WHERE user_id = ?"
+            ).get(player.user_id);
+
             return reply(
-                "⚔️ BATTLE WON!\n\n" +
-                "You defeated: " + enemy + "\n" +
-                "✨ +" + island.xp + " XP\n" +
-                "💰 +" + island.reward + " Berries\n" +
-                "☠️ +25 Bounty\n" +
-                (levels
-                    ? "\n🎉 LEVEL UP! New level: " + (player.level + levels)
-                    : "") +
-                missionText
+                result + "\n\n" +
+                battleDisplay(battle) +
+                "\n\n.fight attack\n.fight defend\n" +
+                ".fight special\n.fight flee"
             );
         }
     );
@@ -820,34 +1169,103 @@ function registerOnePieceCommands(registry) {
 
     register(
         "haki",
-        "Train your Armament or Observation Haki.",
+        "Activate, deactivate or train Haki.",
         async ({ message, rawArgs, reply }) => {
             const player = getPlayer(message);
 
-            if (player.level < 5) {
-                return reply("🔒 Haki training unlocks at level 5.");
+            const args = String(rawArgs || "")
+                .trim()
+                .toLowerCase()
+                .split(/\s+/)
+                .filter(Boolean);
+
+            const mode = args[0] || "armament";
+            const type = args[1] || "armament";
+
+            if (mode === "off") {
+                db.prepare(
+                    "UPDATE op_haki_state SET active_type = NULL, active_turns = 0 WHERE user_id = ?"
+                ).run(player.user_id);
+
+                return reply("🔥 Haki deactivated.");
             }
 
-            if (player.berries < 500) {
-                return reply("You need 500 Berries for Haki training.");
+            if (player.level < 20) {
+                return reply(
+                    "🔒 HAKI IS NOT YET AWAKENED\n\n" +
+                    "Haki unlocks at Level 20.\n" +
+                    "Your current level: " + player.level
+                );
             }
 
-            const target = String(rawArgs || "").trim().toLowerCase();
-            const type = target === "observation"
-                ? "observation"
-                : "armament";
+            if (mode === "train") {
+                if (!["armament", "observation"].includes(type)) {
+                    return reply(
+                        "Use .haki train armament or " +
+                        ".haki train observation."
+                    );
+                }
 
-            db.prepare(`
-                UPDATE op_players
-                SET berries = berries - 500,
-                    ${type} = ${type} + 1
-                WHERE user_id = ?
-            `).run(player.user_id);
+                if (player.berries < 1500) {
+                    return reply("Training requires 1,500 Berries.");
+                }
+
+                if (Number(player[type] || 0) >= 10) {
+                    return reply(
+                        type.toUpperCase() +
+                        " Haki has reached the mastery cap of 10."
+                    );
+                }
+
+                const sql = type === "armament"
+                    ? "UPDATE op_players SET berries = berries - 1500, armament = armament + 1 WHERE user_id = ?"
+                    : "UPDATE op_players SET berries = berries - 1500, observation = observation + 1 WHERE user_id = ?";
+
+                db.prepare(sql).run(player.user_id);
+
+                const updated = getPlayer(message);
+
+                return reply(
+                    "🔥 HAKI MASTERY INCREASED!\n\n" +
+                    type.toUpperCase() + ": " + updated[type] + "/10\n" +
+                    "💰 1,500 Berries spent."
+                );
+            }
+
+            if (!["armament", "observation"].includes(mode)) {
+                return reply(
+                    "🔥 HAKI COMMANDS\n\n" +
+                    ".haki — Activate Armament\n" +
+                    ".haki observation — Activate Observation\n" +
+                    ".haki off — Deactivate Haki\n" +
+                    ".haki train armament — Train Armament\n" +
+                    ".haki train observation — Train Observation"
+                );
+            }
+
+            const mastery = Number(player[mode] || 0);
+
+            if (mastery <= 0) {
+                return reply(
+                    "You haven't trained " + mode.toUpperCase() +
+                    " Haki yet.\nTrain it with .haki train " + mode + "."
+                );
+            }
+
+            db.prepare(
+                "INSERT INTO op_haki_state (user_id, active_type, active_turns) VALUES (?, ?, 3) ON CONFLICT(user_id) DO UPDATE SET active_type = excluded.active_type, active_turns = excluded.active_turns"
+            ).run(player.user_id, mode);
+
+            const effect = mode === "armament"
+                ? "Your attacks deal additional damage."
+                : "You can predict, dodge and counter enemy attacks.";
 
             return reply(
-                "🔥 HAKI TRAINING COMPLETE!\n\n" +
-                type.toUpperCase() + " Haki increased by 1.\n" +
-                "💰 500 Berries spent."
+                "🔥 " + mode.toUpperCase() + " HAKI ACTIVATED!\n\n" +
+                "Mastery: " + mastery + "/10\n" +
+                "Duration: 3 combat turns\n\n" +
+                effect +
+                "\n\nUse .fight to begin or continue your battle."
             );
         }
     );

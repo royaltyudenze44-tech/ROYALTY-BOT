@@ -278,31 +278,60 @@ async function createWantedPoster(player, message) {
     const background = Buffer.from(`
         <svg width="900" height="1200" xmlns="http://www.w3.org/2000/svg">
             <defs>
-                <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#f4dfaa"/>
-                    <stop offset="100%" stop-color="#d7b77d"/>
+                <linearGradient id="paper" x1="0" y1="0" x2="0.9" y2="1">
+                    <stop offset="0%" stop-color="#f5e2b5"/>
+                    <stop offset="50%" stop-color="#e4c58d"/>
+                    <stop offset="100%" stop-color="#c49a62"/>
                 </linearGradient>
+                <radialGradient id="wear">
+                    <stop offset="0%" stop-color="#704321" stop-opacity=".30"/>
+                    <stop offset="100%" stop-color="#704321" stop-opacity="0"/>
+                </radialGradient>
             </defs>
 
             <rect width="900" height="1200" fill="url(#paper)"/>
-            <rect x="22" y="22" width="856" height="1156"
-                  fill="none" stroke="#4c321d" stroke-width="12"/>
-            <rect x="40" y="40" width="820" height="1120"
-                  fill="none" stroke="#8b6840" stroke-width="3"/>
+            <ellipse cx="75" cy="180" rx="130" ry="190" fill="url(#wear)"/>
+            <ellipse cx="820" cy="480" rx="120" ry="210" fill="url(#wear)"/>
+            <ellipse cx="430" cy="1120" rx="300" ry="100" fill="url(#wear)"/>
+            <ellipse cx="130" cy="950" rx="85" ry="120" fill="url(#wear)"/>
+            <ellipse cx="780" cy="130" rx="100" ry="100" fill="url(#wear)"/>
 
-            ${bitmapText("WANTED", 450, 105, 13, "#241b14", 720)}
-            ${bitmapText("DEAD OR ALIVE", 450, 195, 5, "#342419", 700)}
+            <rect x="18" y="18" width="864" height="1164"
+                  fill="none" stroke="#382316" stroke-width="14"/>
+            <rect x="38" y="38" width="824" height="1124"
+                  fill="none" stroke="#76502e" stroke-width="4"/>
+            <rect x="48" y="48" width="804" height="1104"
+                  fill="none" stroke="#a27a48" stroke-width="2"/>
 
-            <rect x="170" y="290" width="560" height="500"
-                  fill="#49351f" stroke="#241b14" stroke-width="10"/>
+            ${bitmapText("WANTED", 450, 105, 17, "#24170f", 790)}
+            <path d="M85 185 H815" stroke="#392518" stroke-width="5"/>
+            ${bitmapText("DEAD OR ALIVE", 450, 225, 8, "#392518", 700)}
+            <path d="M110 270 H790" stroke="#392518" stroke-width="3"/>
 
-            ${bitmapText(displayName, 450, 835, 8, "#241b14", 760)}
-            ${bitmapText("BOUNTY", 450, 925, 7, "#4b2a19", 700)}
-            ${bitmapText(bounty, 450, 1000, 11, "#241b14", 760)}
-            ${bitmapText("BERRIES", 450, 1090, 5, "#49351f", 650)}
+            <rect x="160" y="280" width="580" height="520"
+                  fill="#382316" stroke="#24170f" stroke-width="12"/>
+            <rect x="172" y="292" width="556" height="496"
+                  fill="none" stroke="#d4b27b" stroke-width="4"/>
+
+            <path d="M85 825 L815 825 L790 935 L110 935 Z"
+                  fill="#bd965d" stroke="#392518" stroke-width="8"/>
+            <path d="M105 840 L795 840 L775 920 L125 920 Z"
+                  fill="none" stroke="#79542e" stroke-width="3"/>
+            ${bitmapText(displayName, 450, 875, 9, "#24170f", 650)}
+
+            <path d="M120 965 H780" stroke="#392518" stroke-width="4"/>
+            ${bitmapText("BOUNTY", 450, 1015, 7, "#49301d", 600)}
+            ${bitmapText(bounty, 450, 1085, 13, "#24170f", 740)}
+            ${bitmapText("BERRIES", 450, 1140, 6, "#49301d", 500)}
+
+            <path d="M75 755 Q35 785 75 820 Q110 785 75 755
+                     M825 755 Q865 785 825 820 Q790 785 825 755"
+                  fill="none" stroke="#49301d" stroke-width="7"/>
+            <path d="M75 950 Q35 985 75 1020 Q110 985 75 950
+                     M825 950 Q865 985 825 1020 Q790 985 825 950"
+                  fill="none" stroke="#49301d" stroke-width="7"/>
         </svg>
     `);
-
     let picture = null;
 
     if (photoBuffer && Buffer.isBuffer(photoBuffer)) {

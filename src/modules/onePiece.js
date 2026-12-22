@@ -46,6 +46,11 @@ db.exec(`
 
 db.exec("CREATE TABLE IF NOT EXISTS op_battles (user_id TEXT PRIMARY KEY, enemy_name TEXT NOT NULL, enemy_hp INTEGER NOT NULL, enemy_max_hp INTEGER NOT NULL, player_hp INTEGER NOT NULL, player_max_hp INTEGER NOT NULL, player_mp INTEGER NOT NULL, player_max_mp INTEGER NOT NULL, mission_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS op_haki_state (user_id TEXT PRIMARY KEY, active_type TEXT, active_turns INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS op_bounty_cooldowns (user_id TEXT PRIMARY KEY, last_award INTEGER NOT NULL DEFAULT 0);");
 
+const battleColumns = db.prepare("PRAGMA table_info(op_battles)").all();
+if (!battleColumns.some(column => column.name === "enemy_intent")) {
+    db.exec("ALTER TABLE op_battles ADD COLUMN enemy_intent TEXT");
+}
+
 const ISLANDS = {
     starter: {
         name: "Starter Village",
@@ -437,6 +442,24 @@ function getHakiState(userId) {
     ).get(userId);
 }
 
+function getEnemyIntent() {
+    return Math.random() < 0.35 ? "heavy strike" : "quick strike";
+}
+
+function ensureEnemyIntent(battle) {
+    if (battle.enemy_intent) return battle;
+
+    const intent = getEnemyIntent();
+
+    db.prepare(
+        "UPDATE op_battles SET enemy_intent = ? WHERE user_id = ?"
+    ).run(intent, battle.user_id);
+
+    return db.prepare(
+        "SELECT * FROM op_battles WHERE user_id = ?"
+    ).get(battle.user_id);
+}
+
 function battleDisplay(battle) {
     const haki = getHakiState(battle.user_id);
 
@@ -444,6 +467,12 @@ function battleDisplay(battle) {
         ? haki.active_type.toUpperCase() + " — " +
             haki.active_turns + " turns remaining"
         : "Inactive";
+
+    const prediction =
+        haki.active_type === "observation" && haki.active_turns > 0
+            ? "\n\n👁️ OBSERVATION: Enemy is preparing a " +
+                (battle.enemy_intent || "unknown attack") + "."
+            : "";
 
     return (
         "👹 " + battle.enemy_name + "\n" +
@@ -457,7 +486,7 @@ function battleDisplay(battle) {
         "💧 MP: " + battle.player_mp + "/" +
             battle.player_max_mp + "\n" +
         healthBar(battle.player_mp, battle.player_max_mp) + "\n\n" +
-        "🔥 Haki: " + hakiText
+        "🔥 Haki: " + hakiText + prediction
     );
 }
 
@@ -817,6 +846,8 @@ function registerOnePieceCommands(registry) {
                 
             }
 
+            battle = ensureEnemyIntent(battle);
+
             if (!action || action === "start") {
                 return reply(
                     "⚔️ CURRENT BATTLE\n\n" +
@@ -853,9 +884,81 @@ function registerOnePieceCommands(registry) {
                     );
                 }
 
-                return reply(
+                const haki = getHakiState(player.user_id);
+                const observationActive =
+                    haki.active_type === "observation" &&
+                    haki.active_turns > 0;
+
+                const observation = Number(player.observation || 0);
+                const intent = battle.enemy_intent || getEnemyIntent();
+
+                const enemyDamage =
+                    (intent === "heavy strike" ? 18 : 10) +
+                    Math.floor(Math.random() * 11) +
+                    Math.floor(player.level / 5);
+
+                let received = enemyDamage;
+                let fleeResult =
                     "❌ Escape failed! " + battle.enemy_name +
-                    " blocks your path."
+                    " catches you before you can get away.\n";
+
+                if (
+                    observationActive &&
+                    Math.random() < Math.min(
+                        0.85,
+                        (intent === "heavy strike" ? 0.45 : 0.20) +
+                        observation * 0.04
+                    )
+                ) {
+                    received = 0;
+                    fleeResult +=
+                        "👁️ Observation Haki predicted the attack! You dodged it.\n";
+                } else {
+                    fleeResult +=
+                        "👹 Enemy counterattacks!\n" +
+                        "❤️ Damage received: " + received + "\n";
+                }
+
+                const remainingHp = Math.max(
+                    0,
+                    Number(battle.player_hp) - received
+                );
+
+                if (haki.active_turns > 0) {
+                    db.prepare(
+                        "UPDATE op_haki_state SET active_turns = MAX(0, active_turns - 1), active_type = CASE WHEN active_turns <= 1 THEN NULL ELSE active_type END WHERE user_id = ?"
+                    ).run(player.user_id);
+                }
+
+                if (remainingHp <= 0) {
+                    db.prepare(
+                        "DELETE FROM op_battles WHERE user_id = ?"
+                    ).run(player.user_id);
+
+                    return reply(
+                        fleeResult +
+                        "\n💀 DEFEATED! You couldn't escape.\n" +
+                        "No victory rewards earned."
+                    );
+                }
+
+                db.prepare(
+                    "UPDATE op_battles SET player_hp = ?, enemy_intent = ? WHERE user_id = ?"
+                ).run(
+                    remainingHp,
+                    getEnemyIntent(),
+                    player.user_id
+                );
+
+                battle = db.prepare(
+                    "SELECT * FROM op_battles WHERE user_id = ?"
+                ).get(player.user_id);
+
+                return reply(
+                    fleeResult + "\n" +
+                    battleDisplay(battle) +
+                    "\n\n.fight attack\n.fight defend\n" +
+                    ".fight special\n.fight flee"
                 );
             }
 
@@ -925,8 +1028,11 @@ function registerOnePieceCommands(registry) {
             }
 
             if (enemyHp > 0) {
+                const enemyIntent = battle.enemy_intent || getEnemyIntent();
+
                 const enemyDamage =
-                    10 + Math.floor(Math.random() * 11) +
+                    (enemyIntent === "heavy strike" ? 18 : 10) +
+                    Math.floor(Math.random() * 11) +
                     Math.floor(player.level / 5);
 
                 let received = enemyDamage;
@@ -935,9 +1041,14 @@ function registerOnePieceCommands(registry) {
                     received = Math.max(1, Math.floor(enemyDamage * 0.4));
                     result += "🛡️ Your guard reduces the incoming attack!\n";
                 } else if (activeHaki === "observation") {
+                    const intentDodgeBonus =
+                        enemyIntent === "heavy strike" ? 0.30 : 0.05;
+
                     const dodgeChance = Math.min(
-                        0.70,
-                        0.20 + observation * 0.05
+                        0.85,
+                        (enemyIntent === "heavy strike" ? 0.45 : 0.20) +
+                        observation * 0.04 +
+                        intentDodgeBonus * 0.0
                     );
 
                     if (Math.random() < dodgeChance) {
@@ -1085,11 +1196,12 @@ function registerOnePieceCommands(registry) {
             }
 
             db.prepare(
-                "UPDATE op_battles SET enemy_hp = ?, player_hp = ?, player_mp = ? WHERE user_id = ?"
+                "UPDATE op_battles SET enemy_hp = ?, player_hp = ?, player_mp = ?, enemy_intent = ? WHERE user_id = ?"
             ).run(
                 enemyHp,
                 playerHp,
                 playerMp,
+                getEnemyIntent(),
                 player.user_id
             );
 

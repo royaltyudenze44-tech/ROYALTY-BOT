@@ -1,4 +1,3 @@
-
 const db = require("../../database/database");
 const { getOrCreateUser } = require("../core/databaseManager");
 
@@ -102,32 +101,56 @@ function registerEconomyCommands(registry) {
         }
     });
 
-    // LEADERBOARD
+    // RICHEST LEADERBOARD
     registry.register({
         name: "leaderboard",
-        aliases: ["lb"],
-        description: "Show the top 10 users by virtual points.",
+        aliases: ["lb", "rich"],
+        description: "Tag the top 10 richest members by wallet RP.",
 
         async execute({ reply }) {
             const users = db.prepare(`
-                SELECT username, balance
+                SELECT user_id, username, balance
                 FROM users
+                WHERE user_id IS NOT NULL
+                  AND user_id != ''
+                  AND user_id != 'unknown-user'
                 ORDER BY balance DESC, username ASC
                 LIMIT 10
             `).all();
 
             if (users.length === 0) {
-                await reply("The leaderboard is empty.");
+                await reply("The Royalty Empire leaderboard is empty.");
                 return;
             }
 
-            const rankings = users.map((user, index) =>
-                `${index + 1}. ${user.username} — ${user.balance.toLocaleString()} RP`
-            );
+            const mentions = [];
+            const rankings = [];
 
-            await reply(
-                `🏆 ROYALTY LEADERBOARD\n\n${rankings.join("\n")}`
-            );
+            users.forEach((user, index) => {
+                let jid = String(user.user_id).trim();
+
+                if (!jid.includes("@")) {
+                    jid += "@s.whatsapp.net";
+                }
+
+                mentions.push(jid);
+
+                rankings.push(
+                    `${index + 1}. @${jid.split("@")[0]} — ${Number(user.balance || 0).toLocaleString()} RP`
+                );
+            });
+
+            const text =
+                `━━━━━━━━━━━━━━━━━━\n` +
+                `🏆 *ROYALTY EMPIRE — TOP 10 RICHEST*\n` +
+                `━━━━━━━━━━━━━━━━━━\n\n` +
+                rankings.join("\n") +
+                `\n\n💰 Rankings are based on wallet RP.`;
+
+            await reply({
+                text,
+                mentions: [...new Set(mentions)]
+            });
         }
     });
 }

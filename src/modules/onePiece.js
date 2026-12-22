@@ -608,7 +608,7 @@ function registerOnePieceCommands(registry) {
                         "☠️ Bounty: " +
                         Number(player.bounty).toLocaleString("en-US") +
                         " Berries\n\n" +
-                        "Keep fighting to increase your bounty!"
+                        (isPirateKing(message) ? "👑 The Pirate King. The throne is yours." : "Keep fighting to increase your bounty!")
                 });
             } catch (error) {
                 console.error("ONE PIECE BOUNTY ERROR:", error);

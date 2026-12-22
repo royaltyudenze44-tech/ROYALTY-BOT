@@ -1186,6 +1186,57 @@ class WhatsAppBaileys {
             ),
 
             senderName: pushName,
+
+            // Fetch the sender's current WhatsApp profile picture when requested.
+            getProfilePicture: async () => {
+                if (typeof this.socket.profilePictureUrl !== "function") {
+                    return null;
+                }
+
+                const candidates = [
+                    senderPhoneJid,
+                    ...senderIds
+                ].filter(Boolean);
+
+                for (const jid of [...new Set(candidates)]) {
+                    try {
+                        const imageUrl = await this.socket.profilePictureUrl(
+                            jid,
+                            "image"
+                        );
+
+                        if (!imageUrl) continue;
+
+                        const response = await fetch(imageUrl);
+
+                        if (!response.ok) continue;
+
+                        const declaredSize = Number(
+                            response.headers.get("content-length") || 0
+                        );
+
+                        if (declaredSize > 5 * 1024 * 1024) continue;
+
+                        const buffer = Buffer.from(
+                            await response.arrayBuffer()
+                        );
+
+                        if (
+                            buffer.length > 0 &&
+                            buffer.length <= 5 * 1024 * 1024
+                        ) {
+                            return buffer;
+                        }
+                    } catch (error) {
+                        console.warn(
+                            "[ONE PIECE] Could not fetch profile picture:",
+                            error.message
+                        );
+                    }
+                }
+
+                return null;
+            },
             senderMentionId: senderPhoneJid || senderIds[0],
             replyTargetId,
             replyTargetMessageKey,

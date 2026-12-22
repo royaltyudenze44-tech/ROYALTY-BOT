@@ -62,6 +62,15 @@ const MENU_SECTIONS = [
         ]
     },
     {
+        title: "ONE PIECE RPG",
+        commands: [
+            "pirate", "map", "islands", "travel", "npc",
+            "mission", "accept", "fight", "pirateprofile",
+            "pirateinventory", "fruit", "haki", "pvp",
+            "pirateboard", "bounty"
+        ]
+    },
+    {
         title: "MEDIA CENTER",
         commands: [
             "play", "confirm", "cancel", "pint", "ttk", "yt"
@@ -155,6 +164,16 @@ const MENU_GROUPS = [
             "games", "ttt", "move", "wordchain", "join",
             "word", "quiz", "answer", "rps", "guess",
             "ganswer", "gstop"
+        ]
+    },
+    {
+        title: "ONE PIECE RPG",
+        icon: "\u{1F3F4}",
+        commands: [
+            "pirate", "map", "islands", "travel", "npc",
+            "mission", "accept", "fight", "pirateprofile",
+            "pirateinventory", "fruit", "haki", "pvp",
+            "pirateboard", "bounty"
         ]
     },
     {
@@ -282,6 +301,29 @@ function buildMenuText() {
 ├ ✦ .guess
 ├ ✦ .ganswer
 ├ ✦ .gstop
+━━━━━━━━━━━━━━━━━━━━
+🏴‍☠️ ONE PIECE RPG
+├ ✦ .pirate
+├ ✦ .map
+├ ✦ .islands
+├ ✦ .travel starter/jungle/marine
+├ ✦ .npc
+├ ✦ .mission
+├ ✦ .accept mission-id
+├ ✦ .fight attack/defend/special/flee
+├ ✦ .pirateprofile
+├ ✦ .pirateinventory
+├ ✦ .fruit
+├ ✦ .haki
+├ ✦ .haki observation
+├ ✦ .haki conqueror
+├ ✦ .haki off
+├ ✦ .haki train armament/observation/conqueror
+├ ✦ .pvp @player
+├ ✦ .pvp accept/decline
+├ ✦ .pvp attack/defend/special/status
+├ ✦ .pirateboard
+├ ✦ .bounty
 ━━━━━━━━━━━━━━━━━━━━
 🎵 MEDIA CENTER
 ├ ✦ .pint

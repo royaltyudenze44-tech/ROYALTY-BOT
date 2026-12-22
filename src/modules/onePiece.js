@@ -167,6 +167,94 @@ function escapeXml(value) {
 async function createWantedPoster(player, message) {
     const sharp = require("sharp");
 
+    // Draw text as vector rectangles. This does not depend on system fonts.
+    function bitmapText(value, centerX, topY, pixelSize, color, maxWidth) {
+        const glyphs = {
+            A:["01110","10001","10001","11111","10001","10001","10001"],
+            B:["11110","10001","10001","11110","10001","10001","11110"],
+            C:["01111","10000","10000","10000","10000","10000","01111"],
+            D:["11110","10001","10001","10001","10001","10001","11110"],
+            E:["11111","10000","10000","11110","10000","10000","11111"],
+            F:["11111","10000","10000","11110","10000","10000","10000"],
+            G:["01111","10000","10000","10111","10001","10001","01111"],
+            H:["10001","10001","10001","11111","10001","10001","10001"],
+            I:["11111","00100","00100","00100","00100","00100","11111"],
+            J:["00111","00010","00010","00010","10010","10010","01100"],
+            K:["10001","10010","10100","11000","10100","10010","10001"],
+            L:["10000","10000","10000","10000","10000","10000","11111"],
+            M:["10001","11011","10101","10101","10001","10001","10001"],
+            N:["10001","11001","10101","10011","10001","10001","10001"],
+            O:["01110","10001","10001","10001","10001","10001","01110"],
+            P:["11110","10001","10001","11110","10000","10000","10000"],
+            Q:["01110","10001","10001","10001","10101","10010","01101"],
+            R:["11110","10001","10001","11110","10100","10010","10001"],
+            S:["01111","10000","10000","01110","00001","00001","11110"],
+            T:["11111","00100","00100","00100","00100","00100","00100"],
+            U:["10001","10001","10001","10001","10001","10001","01110"],
+            V:["10001","10001","10001","10001","10001","01010","00100"],
+            W:["10001","10001","10001","10101","10101","10101","01010"],
+            X:["10001","10001","01010","00100","01010","10001","10001"],
+            Y:["10001","10001","01010","00100","00100","00100","00100"],
+            Z:["11111","00001","00010","00100","01000","10000","11111"],
+            0:["01110","10001","10011","10101","11001","10001","01110"],
+            1:["00100","01100","00100","00100","00100","00100","01110"],
+            2:["01110","10001","00001","00010","00100","01000","11111"],
+            3:["11110","00001","00001","01110","00001","00001","11110"],
+            4:["00010","00110","01010","10010","11111","00010","00010"],
+            5:["11111","10000","10000","11110","00001","00001","11110"],
+            6:["01110","10000","10000","11110","10001","10001","01110"],
+            7:["11111","00001","00010","00100","01000","01000","01000"],
+            8:["01110","10001","10001","01110","10001","10001","01110"],
+            9:["01110","10001","10001","01111","00001","00001","01110"],
+            "-":["00000","00000","00000","11111","00000","00000","00000"],
+            ".":["00000","00000","00000","00000","00000","00110","00110"],
+            "'":["00100","00100","00000","00000","00000","00000","00000"],
+            ":":["00000","00110","00110","00000","00110","00110","00000"]
+        };
+
+        const normalized = String(value || "")
+            .normalize("NFKD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toUpperCase()
+            .replace(/[^A-Z0-9 .':-]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+
+        if (!normalized) return "";
+
+        const chars = Array.from(normalized);
+        let unit = pixelSize;
+        const naturalWidth = chars.length * 6 * unit - unit;
+
+        if (maxWidth && naturalWidth > maxWidth) {
+            unit = maxWidth / (chars.length * 6 - 1);
+        }
+
+        const width = chars.length * 6 * unit - unit;
+        const left = centerX - width / 2;
+        const rectangles = [];
+
+        chars.forEach((char, index) => {
+            const pattern = glyphs[char];
+            if (!pattern) return;
+
+            pattern.forEach((line, row) => {
+                for (let col = 0; col < 5; col++) {
+                    if (line[col] === "1") {
+                        rectangles.push(
+                            `<rect x="${(left + (index * 6 + col) * unit).toFixed(2)}" ` +
+                            `y="${(topY + row * unit).toFixed(2)}" ` +
+                            `width="${unit.toFixed(2)}" height="${unit.toFixed(2)}" ` +
+                            `fill="${color}"/>`
+                        );
+                    }
+                }
+            });
+        });
+
+        return `<g shape-rendering="crispEdges">${rectangles.join("")}</g>`;
+    }
+
     let photoBuffer = null;
 
     if (typeof message.getProfilePicture === "function") {
@@ -177,7 +265,14 @@ async function createWantedPoster(player, message) {
         }
     }
 
-    const name = escapeXml(player.username.toUpperCase());
+    const displayName = String(player.username || "PIRATE")
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-zA-Z0-9 .'-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase() || "PIRATE";
+
     const bounty = Number(player.bounty || 0).toLocaleString("en-US");
 
     const background = Buffer.from(`
@@ -195,38 +290,20 @@ async function createWantedPoster(player, message) {
             <rect x="40" y="40" width="820" height="1120"
                   fill="none" stroke="#8b6840" stroke-width="3"/>
 
-            <text x="450" y="185" text-anchor="middle"
-                  font-family="Georgia,serif" font-size="112"
-                  font-weight="bold" letter-spacing="7"
-                  fill="#241b14">WANTED</text>
-
-            <text x="450" y="245" text-anchor="middle"
-                  font-family="Georgia,serif" font-size="31"
-                  letter-spacing="8" fill="#342419">DEAD OR ALIVE</text>
+            ${bitmapText("WANTED", 450, 105, 13, "#241b14", 720)}
+            ${bitmapText("DEAD OR ALIVE", 450, 195, 5, "#342419", 700)}
 
             <rect x="170" y="290" width="560" height="500"
                   fill="#49351f" stroke="#241b14" stroke-width="10"/>
 
-            <text x="450" y="865" text-anchor="middle"
-                  font-family="Georgia,serif" font-size="43"
-                  font-weight="bold" fill="#241b14">${name}</text>
-
-            <text x="450" y="940" text-anchor="middle"
-                  font-family="Georgia,serif" font-size="37"
-                  font-weight="bold" letter-spacing="5"
-                  fill="#4b2a19">BOUNTY</text>
-
-            <text x="450" y="1030" text-anchor="middle"
-                  font-family="Georgia,serif" font-size="76"
-                  font-weight="bold" fill="#241b14">${bounty}</text>
-
-            <text x="450" y="1100" text-anchor="middle"
-                  font-family="Georgia,serif" font-size="25"
-                  letter-spacing="4" fill="#49351f">BERRIES</text>
+            ${bitmapText(displayName, 450, 835, 8, "#241b14", 760)}
+            ${bitmapText("BOUNTY", 450, 925, 7, "#4b2a19", 700)}
+            ${bitmapText(bounty, 450, 1000, 11, "#241b14", 760)}
+            ${bitmapText("BERRIES", 450, 1090, 5, "#49351f", 650)}
         </svg>
     `);
 
-    let picture;
+    let picture = null;
 
     if (photoBuffer && Buffer.isBuffer(photoBuffer)) {
         try {
@@ -234,18 +311,17 @@ async function createWantedPoster(player, message) {
                 .resize(540, 480, { fit: "cover", position: "centre" })
                 .png()
                 .toBuffer();
-        } catch {
-            picture = null;
+        } catch (error) {
+            console.warn("[ONE PIECE] Could not process profile picture:", error.message);
         }
     }
 
     if (!picture) {
-        const initials = escapeXml(
-            player.username.trim().split(/\s+/).slice(0, 2)
-                .map(part => part[0] || "")
-                .join("")
-                .toUpperCase() || "P"
-        );
+        const initials = displayName
+            .split(/\s+/)
+            .slice(0, 2)
+            .map(part => part[0] || "")
+            .join("") || "P";
 
         picture = Buffer.from(`
             <svg width="540" height="480" xmlns="http://www.w3.org/2000/svg">
@@ -253,9 +329,7 @@ async function createWantedPoster(player, message) {
                 <circle cx="270" cy="180" r="105" fill="#d7b77d"/>
                 <path d="M75 480 Q100 280 270 290 Q440 280 465 480"
                       fill="#d7b77d"/>
-                <text x="270" y="225" text-anchor="middle"
-                      font-family="Georgia,serif" font-size="90"
-                      font-weight="bold" fill="#382719">${initials}</text>
+                ${bitmapText(initials, 270, 145, 12, "#382719", 400)}
             </svg>
         `);
     }
@@ -268,7 +342,6 @@ async function createWantedPoster(player, message) {
     `);
 
     const outputDir = path.join(os.tmpdir(), "royalty-one-piece-posters");
-
     fs.mkdirSync(outputDir, { recursive: true });
 
     const safeId = String(player.user_id)
@@ -290,7 +363,6 @@ async function createWantedPoster(player, message) {
 
     return outputPath;
 }
-
 function registerOnePieceCommands(registry) {
     const names = {};
 

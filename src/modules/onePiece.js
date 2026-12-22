@@ -489,16 +489,14 @@ function battleDisplay(battle) {
 
     return (
         "👹 " + battle.enemy_name + "\n" +
-        "❤️ Enemy HP: " + battle.enemy_hp + "/" +
-            battle.enemy_max_hp + "\n" +
-        healthBar(battle.enemy_hp, battle.enemy_max_hp) + "\n\n" +
-        "🏴‍☠️ YOUR HEALTH\n" +
-        "❤️ " + battle.player_hp + "/" +
-            battle.player_max_hp + "\n" +
-        healthBar(battle.player_hp, battle.player_max_hp) + "\n\n" +
-        "💧 MP: " + battle.player_mp + "/" +
-            battle.player_max_mp + "\n" +
-        healthBar(battle.player_mp, battle.player_max_mp) + "\n\n" +
+        "HP: " + healthBar(battle.enemy_hp, battle.enemy_max_hp) +
+            " " + battle.enemy_hp + "/" + battle.enemy_max_hp + "\n\n" +
+        "❤️ Your HP: " +
+            healthBar(battle.player_hp, battle.player_max_hp) +
+            " " + battle.player_hp + "/" + battle.player_max_hp + "\n" +
+        "💙 Your MP: " +
+            healthBar(battle.player_mp, battle.player_max_mp) +
+            " " + battle.player_mp + "/" + battle.player_max_mp + "\n" +
         "🔥 Haki: " + hakiText + prediction
     );
 }
@@ -863,10 +861,9 @@ function registerOnePieceCommands(registry) {
 
             if (!action || action === "start") {
                 return reply(
-                    "⚔️ CURRENT BATTLE\n\n" +
+                    "⚔️ *Encounter!*\n\n" +
                     battleDisplay(battle) +
-                    "\n\n.fight attack\n.fight defend\n" +
-                    ".fight special\n.fight flee"
+                    "\n\n> Use *.fight attack | defend | special | flee*."
                 );
             }
 

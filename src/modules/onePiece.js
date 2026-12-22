@@ -21,6 +21,7 @@ db.exec(`
         fruit TEXT DEFAULT NULL,
         armament INTEGER NOT NULL DEFAULT 0,
         observation INTEGER NOT NULL DEFAULT 0,
+        conqueror INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -44,11 +45,69 @@ db.exec(`
     ON op_players(level DESC, xp DESC);
 `);
 
-db.exec("CREATE TABLE IF NOT EXISTS op_battles (user_id TEXT PRIMARY KEY, enemy_name TEXT NOT NULL, enemy_hp INTEGER NOT NULL, enemy_max_hp INTEGER NOT NULL, player_hp INTEGER NOT NULL, player_max_hp INTEGER NOT NULL, player_mp INTEGER NOT NULL, player_max_mp INTEGER NOT NULL, mission_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS op_haki_state (user_id TEXT PRIMARY KEY, active_type TEXT, active_turns INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS op_bounty_cooldowns (user_id TEXT PRIMARY KEY, last_award INTEGER NOT NULL DEFAULT 0);");
+db.exec(`
+    CREATE TABLE IF NOT EXISTS op_battles (
+        user_id TEXT PRIMARY KEY,
+        enemy_name TEXT NOT NULL,
+        enemy_hp INTEGER NOT NULL,
+        enemy_max_hp INTEGER NOT NULL,
+        player_hp INTEGER NOT NULL,
+        player_max_hp INTEGER NOT NULL,
+        player_mp INTEGER NOT NULL,
+        player_max_mp INTEGER NOT NULL,
+        mission_id TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS op_haki_state (
+        user_id TEXT PRIMARY KEY,
+        active_type TEXT,
+        active_turns INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS op_bounty_cooldowns (
+        user_id TEXT PRIMARY KEY,
+        last_award INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS op_pvp (
+        duel_id TEXT PRIMARY KEY,
+        challenger_id TEXT NOT NULL,
+        opponent_id TEXT NOT NULL,
+        challenger_name TEXT NOT NULL,
+        opponent_name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        turn_user_id TEXT,
+        winner_id TEXT,
+        challenger_hp INTEGER NOT NULL,
+        challenger_max_hp INTEGER NOT NULL,
+        challenger_mp INTEGER NOT NULL,
+        challenger_max_mp INTEGER NOT NULL,
+        opponent_hp INTEGER NOT NULL,
+        opponent_max_hp INTEGER NOT NULL,
+        opponent_mp INTEGER NOT NULL,
+        opponent_max_mp INTEGER NOT NULL,
+        challenger_guard INTEGER NOT NULL DEFAULT 0,
+        opponent_guard INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_op_pvp_challenger
+    ON op_pvp(challenger_id, status);
+
+    CREATE INDEX IF NOT EXISTS idx_op_pvp_opponent
+    ON op_pvp(opponent_id, status);
+`);
 
 const battleColumns = db.prepare("PRAGMA table_info(op_battles)").all();
 if (!battleColumns.some(column => column.name === "enemy_intent")) {
     db.exec("ALTER TABLE op_battles ADD COLUMN enemy_intent TEXT");
+}
+
+const playerColumns = db.prepare("PRAGMA table_info(op_players)").all();
+
+if (!playerColumns.some(column => column.name === "conqueror")) {
+    db.exec("ALTER TABLE op_players ADD COLUMN conqueror INTEGER NOT NULL DEFAULT 0");
 }
 
 const ISLANDS = {
@@ -172,8 +231,18 @@ function getPlayer(message) {
 
     if (pirateKing) {
         db.prepare(
-            "UPDATE op_players SET username = 'ROYALTY', bounty = 5564800000 WHERE user_id = ?"
+            "UPDATE op_players SET username = 'ROYALTY', level = 119, xp = 0, bounty = 5564800000, armament = 10, observation = 10, conqueror = 10 WHERE user_id = ?"
         ).run(id);
+
+        db.prepare(`
+            UPDATE op_battles
+            SET
+                player_hp = MIN(5000, player_hp + MAX(0, 5000 - player_max_hp)),
+                player_max_hp = 5000,
+                player_mp = MIN(2500, player_mp + MAX(0, 2500 - player_max_mp)),
+                player_max_mp = 2500
+            WHERE user_id = ?
+        `).run(id);
     } else {
         db.prepare(
             "UPDATE op_players SET username = ? WHERE user_id = ?"
@@ -550,7 +619,9 @@ function registerOnePieceCommands(registry) {
             `📊 .${names.pirateprofile} — View your pirate profile\n` +
             `🎒 .${names.pirateinventory} — View your inventory\n` +
             `🍈 .${names.fruit} — Discover a Devil Fruit\n` +
-            `🔥 .${names.haki} — Train your Haki\n` +
+            `🔥 .${names.haki} — Train and activate all three Haki\n` +
+            `⚔️ .${names.pvp} @player — Challenge another pirate\n` +
+            `⚔️ .${names.pvp} accept/decline — Respond to a challenge\n` +
             `🏆 .${names.pirateboard} — Top pirates\n` +
             `💰 .${names.bounty} — Generate your Wanted poster\n\n` +
             "💰 Starting Berries: 500\n" +
@@ -637,8 +708,9 @@ function registerOnePieceCommands(registry) {
                     "☠️ Bounty: " + player.bounty.toLocaleString() + "\n" +
                     "⚔️ Defeated enemies: " + player.kills + "\n" +
                     "🍈 Devil Fruit: " + (player.fruit || "None") + "\n" +
-                    "🔥 Armament Haki: " + player.armament + "\n" +
-                    "👁️ Observation Haki: " + player.observation
+                    "🔥 Armament Haki: " + player.armament + "/10\n" +
+                    "👁️ Observation Haki: " + player.observation + "/10\n" +
+                    "👑 Conqueror's Haki: " + player.conqueror + "/10"
                 );
             } catch (error) {
                 console.error("ONE PIECE RPG ERROR:", error);
@@ -833,8 +905,12 @@ function registerOnePieceCommands(registry) {
                     ];
 
                 const enemyMaxHp = 100 + player.level * 18;
-                const playerMaxHp = 160 + player.level * 15;
-                const maxMp = 100 + player.level * 5;
+                const playerMaxHp = isPirateKing(message)
+                    ? 5000
+                    : 160 + player.level * 15;
+                const maxMp = isPirateKing(message)
+                    ? 2500
+                    : 100 + player.level * 5;
 
                 db.prepare(
                     "INSERT INTO op_battles (user_id, enemy_name, enemy_hp, enemy_max_hp, player_hp, player_max_hp, player_mp, player_max_mp, mission_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -986,6 +1062,7 @@ function registerOnePieceCommands(registry) {
 
             const armament = Number(player.armament || 0);
             const observation = Number(player.observation || 0);
+            const conqueror = Number(player.conqueror || 0);
 
             if (move === "attack") {
                 let damage =
@@ -995,6 +1072,9 @@ function registerOnePieceCommands(registry) {
                 if (activeHaki === "armament") {
                     damage += armament * 4;
                     result += "🔥 Armament Haki strengthens your attack!\n";
+                } else if (activeHaki === "conqueror") {
+                    damage += conqueror * 7;
+                    result += "👑 CONQUEROR'S HAKI — OVERWHELMING WILL!\n";
                 }
 
                 enemyHp = Math.max(0, enemyHp - damage);
@@ -1026,9 +1106,12 @@ function registerOnePieceCommands(registry) {
                 if (activeHaki === "armament") {
                     damage += armament * 12;
                     result += "🔥 ARMAMENT HAKI — POWER AMPLIFIED!\n";
-                } else {
+                } else if (activeHaki === "observation") {
                     damage += observation * 5;
                     result += "👁️ OBSERVATION HAKI — PREDICTIVE STRIKE!\n";
+                } else if (activeHaki === "conqueror") {
+                    damage += conqueror * 15;
+                    result += "👑 CONQUEROR'S HAKI — SUPREME SPECIAL ATTACK!\n";
                 }
 
                 enemyHp = Math.max(0, enemyHp - damage);
@@ -1321,10 +1404,10 @@ function registerOnePieceCommands(registry) {
             }
 
             if (mode === "train") {
-                if (!["armament", "observation"].includes(type)) {
+                if (!["armament", "observation", "conqueror"].includes(type)) {
                     return reply(
-                        "Use .haki train armament or " +
-                        ".haki train observation."
+                        "Use .haki train armament, " +
+                        ".haki train observation or .haki train conqueror."
                     );
                 }
 
@@ -1339,11 +1422,16 @@ function registerOnePieceCommands(registry) {
                     );
                 }
 
-                const sql = type === "armament"
-                    ? "UPDATE op_players SET berries = berries - 1500, armament = armament + 1 WHERE user_id = ?"
-                    : "UPDATE op_players SET berries = berries - 1500, observation = observation + 1 WHERE user_id = ?";
+                const trainingSql = {
+                    armament:
+                        "UPDATE op_players SET berries = berries - 1500, armament = armament + 1 WHERE user_id = ?",
+                    observation:
+                        "UPDATE op_players SET berries = berries - 1500, observation = observation + 1 WHERE user_id = ?",
+                    conqueror:
+                        "UPDATE op_players SET berries = berries - 1500, conqueror = conqueror + 1 WHERE user_id = ?"
+                };
 
-                db.prepare(sql).run(player.user_id);
+                db.prepare(trainingSql[type]).run(player.user_id);
 
                 const updated = getPlayer(message);
 
@@ -1354,14 +1442,16 @@ function registerOnePieceCommands(registry) {
                 );
             }
 
-            if (!["armament", "observation"].includes(mode)) {
+            if (!["armament", "observation", "conqueror"].includes(mode)) {
                 return reply(
                     "🔥 HAKI COMMANDS\n\n" +
                     ".haki — Activate Armament\n" +
                     ".haki observation — Activate Observation\n" +
+                    ".haki conqueror — Activate Conqueror's Haki\n" +
                     ".haki off — Deactivate Haki\n" +
                     ".haki train armament — Train Armament\n" +
-                    ".haki train observation — Train Observation"
+                    ".haki train observation — Train Observation\n" +
+                    ".haki train conqueror — Train Conqueror's Haki"
                 );
             }
 
@@ -1378,9 +1468,13 @@ function registerOnePieceCommands(registry) {
                 "INSERT INTO op_haki_state (user_id, active_type, active_turns) VALUES (?, ?, 3) ON CONFLICT(user_id) DO UPDATE SET active_type = excluded.active_type, active_turns = excluded.active_turns"
             ).run(player.user_id, mode);
 
-            const effect = mode === "armament"
-                ? "Your attacks deal additional damage."
-                : "You can predict, dodge and counter enemy attacks.";
+            const effects = {
+                armament: "Your attacks deal additional damage.",
+                observation: "You can predict, dodge and counter enemy attacks.",
+                conqueror: "Your attacks carry overwhelming Conqueror's Haki power."
+            };
+
+            const effect = effects[mode];
 
             return reply(
                 "🔥 " + mode.toUpperCase() + " HAKI ACTIVATED!\n\n" +
@@ -1392,6 +1486,450 @@ function registerOnePieceCommands(registry) {
         }
     );
 
+    register(
+        "pvp",
+        "Challenge another player to a One Piece RPG duel.",
+        async ({ message, rawArgs, reply }) => {
+            try {
+                if (!message.isGroup) {
+                    return reply("⚠️ PvP challenges are available in groups only.");
+                }
+
+                const player = getPlayer(message);
+                const userId = String(message.senderId || "");
+                const args = String(rawArgs || "")
+                    .trim()
+                    .toLowerCase()
+                    .split(/\s+/)
+                    .filter(Boolean);
+
+                const action = args[0] || "";
+                const opponentId = String(
+                    message.targetUserId || message.replyTargetId || ""
+                );
+
+                const findPending = db.prepare(`
+                    SELECT * FROM op_pvp
+                    WHERE opponent_id = ? AND status = 'pending'
+                    ORDER BY rowid DESC LIMIT 1
+                `);
+
+                const findActive = db.prepare(`
+                    SELECT * FROM op_pvp
+                    WHERE (challenger_id = ? OR opponent_id = ?)
+                    AND status = 'active'
+                    ORDER BY rowid DESC LIMIT 1
+                `);
+
+                if (action === "accept" || action === "decline") {
+                    const pending = findPending.get(userId);
+
+                    if (!pending) {
+                        return reply("⚠️ You have no pending PvP challenge.");
+                    }
+
+                    if (action === "decline") {
+                        db.prepare(
+                            "UPDATE op_pvp SET status = 'declined' WHERE duel_id = ?"
+                        ).run(pending.duel_id);
+
+                        return reply(
+                            "🏴‍☠️ PvP challenge declined.\n" +
+                            pending.challenger_name + " has been notified."
+                        );
+                    }
+
+                    if (isPirateKing(message)) {
+                        db.prepare(`
+                            UPDATE op_pvp
+                            SET status = 'active',
+                                turn_user_id = challenger_id,
+                                opponent_hp = 5000,
+                                opponent_max_hp = 5000,
+                                opponent_mp = 2500,
+                                opponent_max_mp = 2500
+                            WHERE duel_id = ? AND opponent_id = ?
+                        `).run(pending.duel_id, userId);
+                    } else {
+                        db.prepare(
+                            "UPDATE op_pvp SET status = 'active', turn_user_id = challenger_id WHERE duel_id = ?"
+                        ).run(pending.duel_id);
+                    }
+
+                    return reply(
+                        "⚔️ DUEL ACCEPTED!\n\n" +
+                        pending.challenger_name + " VS " +
+                        pending.opponent_name + "\n\n" +
+                        "The challenger takes the first turn.\n" +
+                        "Use .pvp attack, .pvp defend or .pvp special.\n" +
+                        "Use .pvp status to view the duel."
+                    );
+                }
+
+                if (action === "status") {
+                    const duel = findActive.get(userId, userId);
+
+                    if (!duel) {
+                        const recent = db.prepare(`
+                            SELECT * FROM op_pvp
+                            WHERE challenger_id = ? OR opponent_id = ?
+                            ORDER BY rowid DESC LIMIT 1
+                        `).get(userId, userId);
+
+                        return reply(
+                            recent && recent.status === "complete"
+                                ? "🏆 Last duel winner: " +
+                                    (recent.winner_id === recent.challenger_id
+                                        ? recent.challenger_name
+                                        : recent.opponent_name)
+                                : "You do not have an active PvP duel."
+                        );
+                    }
+
+                    return reply(
+                        "⚔️ PVP DUEL STATUS\n\n" +
+                        "🏴‍☠️ " + duel.challenger_name + "\n" +
+                        "❤️ HP: " + duel.challenger_hp + "/" +
+                            duel.challenger_max_hp + "\n" +
+                        "💙 MP: " + duel.challenger_mp + "/" +
+                            duel.challenger_max_mp + "\n\n" +
+                        "🏴‍☠️ " + duel.opponent_name + "\n" +
+                        "❤️ HP: " + duel.opponent_hp + "/" +
+                            duel.opponent_max_hp + "\n" +
+                        "💙 MP: " + duel.opponent_mp + "/" +
+                            duel.opponent_max_mp + "\n\n" +
+                        "🎯 Turn: " +
+                        (duel.turn_user_id === duel.challenger_id
+                            ? duel.challenger_name
+                            : duel.opponent_name)
+                    );
+                }
+
+                if (["attack", "defend", "special"].includes(action)) {
+                    const duel = findActive.get(userId, userId);
+
+                    if (!duel) {
+                        return reply("⚠️ You do not have an active PvP duel.");
+                    }
+
+                    if (duel.turn_user_id !== userId) {
+                        return reply("⏳ It is not your turn yet.");
+                    }
+
+                    const isChallenger = duel.challenger_id === userId;
+                    const opponentUserId = isChallenger
+                        ? duel.opponent_id
+                        : duel.challenger_id;
+
+                    const ownHp = Number(
+                        isChallenger ? duel.challenger_hp : duel.opponent_hp
+                    );
+                    const opponentHp = Number(
+                        isChallenger ? duel.opponent_hp : duel.challenger_hp
+                    );
+                    let ownMp = Number(
+                        isChallenger ? duel.challenger_mp : duel.opponent_mp
+                    );
+
+                    const ownGuard = Number(
+                        isChallenger ? duel.challenger_guard : duel.opponent_guard
+                    );
+                    const opponentGuard = Number(
+                        isChallenger ? duel.opponent_guard : duel.challenger_guard
+                    );
+
+                    if (action === "defend") {
+                        if (isChallenger) {
+                            db.prepare(`
+                                UPDATE op_pvp
+                                SET challenger_guard = 1,
+                                    turn_user_id = opponent_id
+                                WHERE duel_id = ?
+                            `).run(duel.duel_id);
+                        } else {
+                            db.prepare(`
+                                UPDATE op_pvp
+                                SET opponent_guard = 1,
+                                    turn_user_id = challenger_id
+                                WHERE duel_id = ?
+                            `).run(duel.duel_id);
+                        }
+
+                        return reply(
+                            "🛡️ " + (isChallenger
+                                ? duel.challenger_name
+                                : duel.opponent_name) +
+                            " takes a defensive stance.\n" +
+                            "The next incoming attack will be reduced."
+                        );
+                    }
+
+                    let damage = action === "special"
+                        ? 42 + Number(player.level) * 5 +
+                            Math.floor(Math.random() * 16)
+                        : 20 + Number(player.level) * 3 +
+                            Math.floor(Math.random() * 13);
+
+                    if (action === "special" && ownMp < 30) {
+                        return reply("💧 You need at least 30 MP for a special attack.");
+                    }
+
+                    const ownHaki = getHakiState(userId);
+                    const defenderHaki = getHakiState(opponentUserId);
+                    const activeHaki = ownHaki.active_turns > 0
+                        ? ownHaki.active_type
+                        : null;
+
+                    if (action === "special") {
+                        ownMp -= 30;
+                    }
+
+                    if (activeHaki === "armament") {
+                        damage += Number(player.armament || 0) *
+                            (action === "special" ? 12 : 4);
+                    } else if (activeHaki === "observation") {
+                        damage += Number(player.observation || 0) *
+                            (action === "special" ? 5 : 2);
+                    } else if (activeHaki === "conqueror") {
+                        damage += Number(player.conqueror || 0) *
+                            (action === "special" ? 15 : 7);
+                    }
+
+                    let received = damage;
+                    let combatText = action === "special"
+                        ? "🌪️ Special attack launched!\n"
+                        : "⚔️ Attack launched!\n";
+
+                    if (opponentGuard > 0) {
+                        received = Math.max(1, Math.floor(received * 0.4));
+                        combatText += "🛡️ The opponent's guard reduced the damage!\n";
+                    } else if (
+                        defenderHaki.active_type === "observation" &&
+                        defenderHaki.active_turns > 0
+                    ) {
+                        const defender = db.prepare(
+                            "SELECT observation FROM op_players WHERE user_id = ?"
+                        ).get(opponentUserId);
+
+                        const dodgeChance = Math.min(
+                            0.75,
+                            0.15 + Number(defender?.observation || 0) * 0.05
+                        );
+
+                        if (Math.random() < dodgeChance) {
+                            received = 0;
+                            combatText += "👁️ Observation Haki predicted and dodged the attack!\n";
+                        }
+                    }
+
+                    const remainingHp = Math.max(0, opponentHp - received);
+                    const winner = remainingHp <= 0 ? userId : null;
+                    const nextTurn = winner
+                        ? null
+                        : opponentUserId;
+
+                    if (isChallenger) {
+                        db.prepare(`
+                            UPDATE op_pvp
+                            SET challenger_mp = ?,
+                                opponent_hp = ?,
+                                opponent_guard = 0,
+                                turn_user_id = ?,
+                                status = ?,
+                                winner_id = ?
+                            WHERE duel_id = ?
+                        `).run(
+                            ownMp,
+                            remainingHp,
+                            nextTurn,
+                            winner ? "complete" : "active",
+                            winner,
+                            duel.duel_id
+                        );
+                    } else {
+                        db.prepare(`
+                            UPDATE op_pvp
+                            SET opponent_mp = ?,
+                                challenger_hp = ?,
+                                challenger_guard = 0,
+                                turn_user_id = ?,
+                                status = ?,
+                                winner_id = ?
+                            WHERE duel_id = ?
+                        `).run(
+                            ownMp,
+                            remainingHp,
+                            nextTurn,
+                            winner ? "complete" : "active",
+                            winner,
+                            duel.duel_id
+                        );
+                    }
+
+                    if (ownHaki.active_turns > 0) {
+                        db.prepare(`
+                            UPDATE op_haki_state
+                            SET active_turns = MAX(0, active_turns - 1),
+                                active_type = CASE
+                                    WHEN active_turns <= 1 THEN NULL
+                                    ELSE active_type
+                                END
+                            WHERE user_id = ?
+                        `).run(userId);
+                    }
+
+                    if (winner) {
+                        return reply(
+                            combatText +
+                            "\n💥 Damage dealt: " + received +
+                            "\n\n🏆 DUEL COMPLETE!\n" +
+                            (isChallenger
+                                ? duel.challenger_name
+                                : duel.opponent_name) +
+                            " wins the PvP duel!"
+                        );
+                    }
+
+                    return reply(
+                        combatText +
+                        "💥 Damage dealt: " + received + "\n" +
+                        "❤️ Opponent HP remaining: " + remainingHp + "\n\n" +
+                        "⏳ It is now your opponent's turn."
+                    );
+                }
+
+                if (action) {
+                    return reply(
+                        "⚔️ PVP COMMANDS\n\n" +
+                        ".pvp @player — Challenge a player\n" +
+                        ".pvp accept — Accept a challenge\n" +
+                        ".pvp decline — Decline a challenge\n" +
+                        ".pvp attack — Normal attack\n" +
+                        ".pvp defend — Guard against an attack\n" +
+                        ".pvp special — Special attack (30 MP)\n" +
+                        ".pvp status — View duel status"
+                    );
+                }
+
+                if (!opponentId) {
+                    return reply(
+                        "⚔️ CHALLENGE A PIRATE\n\n" +
+                        "Mention a player or reply to their message:\n" +
+                        ".pvp @player"
+                    );
+                }
+
+                if (opponentId === userId) {
+                    return reply("😂 You cannot challenge yourself.");
+                }
+
+                const existing = db.prepare(`
+                    SELECT duel_id FROM op_pvp
+                    WHERE (challenger_id = ? OR opponent_id = ?
+                        OR challenger_id = ? OR opponent_id = ?)
+                    AND status IN ('pending', 'active')
+                    LIMIT 1
+                `).get(userId, userId, opponentId, opponentId);
+
+                if (existing) {
+                    return reply(
+                        "⚠️ One of these players already has a pending or active duel."
+                    );
+                }
+
+                const opponent = db.prepare(
+                    "SELECT * FROM op_players WHERE user_id = ?"
+                ).get(opponentId);
+
+                const opponentName = String(
+                    opponent?.username || "Pirate"
+                ).slice(0, 40);
+
+                db.prepare(`
+                    INSERT OR IGNORE INTO op_players (user_id, username)
+                    VALUES (?, ?)
+                `).run(opponentId, opponentName);
+
+                const challengerMaxHp = isPirateKing(message)
+                    ? 5000
+                    : 160 + Number(player.level) * 15;
+
+                const challengerMaxMp = isPirateKing(message)
+                    ? 2500
+                    : 100 + Number(player.level) * 5;
+
+                const opponentIsPirateKing = Boolean(
+                    opponent &&
+                    String(opponent.username || "").toUpperCase() === "ROYALTY" &&
+                    Number(opponent.level) === 119 &&
+                    Number(opponent.bounty) >= 5564800000 &&
+                    Number(opponent.armament) >= 10 &&
+                    Number(opponent.observation) >= 10 &&
+                    Number(opponent.conqueror) >= 10
+                );
+
+                const opponentMaxHp = opponentIsPirateKing
+                    ? 5000
+                    : 160 + Number(opponent?.level || 1) * 15;
+
+                const opponentMaxMp = opponentIsPirateKing
+                    ? 2500
+                    : 100 + Number(opponent?.level || 1) * 5;
+
+                const duelId = Date.now() + "-" +
+                    Math.random().toString(36).slice(2, 9);
+
+                db.prepare(`
+                    INSERT INTO op_pvp (
+                        duel_id,
+                        challenger_id,
+                        opponent_id,
+                        challenger_name,
+                        opponent_name,
+                        status,
+                        challenger_hp,
+                        challenger_max_hp,
+                        challenger_mp,
+                        challenger_max_mp,
+                        opponent_hp,
+                        opponent_max_hp,
+                        opponent_mp,
+                        opponent_max_mp
+                    )
+                    VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)
+                `).run(
+                    duelId,
+                    userId,
+                    opponentId,
+                    player.username,
+                    opponentName,
+                    challengerMaxHp,
+                    challengerMaxHp,
+                    challengerMaxMp,
+                    challengerMaxMp,
+                    opponentMaxHp,
+                    opponentMaxHp,
+                    opponentMaxMp,
+                    opponentMaxMp
+                );
+
+                return reply({
+                    text:
+                        "⚔️ PVP CHALLENGE!\n\n" +
+                        "🏴‍☠️ " + player.username +
+                        " has challenged @" + opponentId.split("@")[0] + "!\n\n" +
+                        "The opponent must respond with:\n" +
+                        ".pvp accept\n" +
+                        ".pvp decline",
+                    mentions: [opponentId]
+                });
+            } catch (error) {
+                console.error("[ONE PIECE PVP ERROR]", error);
+                return reply("⚠️ The PvP action could not be completed.");
+            }
+        },
+        "piratepvp"
+    );
     register(
         "pirateboard",
         "View the top pirates by bounty.",

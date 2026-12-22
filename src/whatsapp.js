@@ -53,6 +53,7 @@ let reconnectScheduled = false;
 let socketGeneration = 0;
 
 let pendingCredsSave = Promise.resolve();
+let inboundWatchdog = null;
 
 const sleep = ms =>
     new Promise(resolve => setTimeout(resolve, ms));
@@ -85,6 +86,11 @@ async function createWhatsAppSocket(bot) {
     const generation = ++socketGeneration;
     reconnectScheduled = false;
 
+    if (inboundWatchdog) {
+        clearInterval(inboundWatchdog);
+        inboundWatchdog = null;
+    }
+
     console.log("\nLoading saved WhatsApp authentication...");
 
     const {
@@ -112,8 +118,7 @@ async function createWhatsAppSocket(bot) {
         auth: authState,
         syncFullHistory: false,
         markOnlineOnConnect: false,
-        fireInitQueries: false,
-
+        fireInitQueries: true,
     });
 
     setWhatsAppSocket(socket, authState.creds);
@@ -352,6 +357,59 @@ async function createWhatsAppSocket(bot) {
             reconnectAttempts = 0;
             reconnectScheduled = false;
 
+            // Baileys can remain "open" while its inbound message pipeline
+            // silently stalls. Track real upsert activity and recycle a stale
+            // socket so Railway's process does not sit online but deaf.
+            socket.__royaltyOpenedAt = Date.now();
+            socket.__royaltyLastInboundAt = Date.now();
+            let watchdogTriggered = false;
+
+            if (inboundWatchdog) {
+                clearInterval(inboundWatchdog);
+            }
+
+            inboundWatchdog = setInterval(() => {
+                if (
+                    generation !== socketGeneration ||
+                    state.status !== "online" ||
+                    watchdogTriggered
+                ) {
+                    return;
+                }
+
+                const lastInboundAt =
+                    socket.__royaltyLastInboundAt || socket.__royaltyOpenedAt;
+
+                // Allow quiet periods, but recover if no upsert arrives for
+                // 10 minutes while the socket still claims to be online.
+                if (Date.now() - lastInboundAt < 10 * 60 * 1000) {
+                    return;
+                }
+
+                watchdogTriggered = true;
+                console.error(
+                    "[WA WATCHDOG] No incoming messages.upsert for 10 minutes. Restarting stale socket."
+                );
+                addLog(
+                    "WhatsApp inbound stream appears stalled. Restarting the socket.",
+                    "error"
+                );
+
+                try {
+                    if (socket.ws && socket.ws.readyState === 1) {
+                        socket.ws.close();
+                    } else if (typeof socket.end === "function") {
+                        socket.end(new Error("Inbound message watchdog timeout"));
+                    }
+                } catch (error) {
+                    console.error("[WA WATCHDOG] Socket restart failed:", error.message);
+                }
+            }, 60 * 1000);
+
+            if (typeof inboundWatchdog.unref === "function") {
+                inboundWatchdog.unref();
+            }
+
             if (reconnectTimer) {
                 clearTimeout(reconnectTimer);
                 reconnectTimer = null;
@@ -373,6 +431,11 @@ async function createWhatsAppSocket(bot) {
         }
 
         if (connection === "close") {
+            if (inboundWatchdog) {
+                clearInterval(inboundWatchdog);
+                inboundWatchdog = null;
+            }
+
             // Lock immediately so duplicate close events cannot
             // schedule multiple replacement sockets.
             if (reconnectScheduled) {

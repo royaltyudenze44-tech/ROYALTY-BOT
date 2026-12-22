@@ -1288,6 +1288,8 @@ class WhatsAppBaileys {
         const processedMessageIds = new Set();
 
         this.socket.ev.on("messages.upsert", async event => {
+            this.socket.__royaltyLastInboundAt = Date.now();
+
             console.log("[WA DIAGNOSTIC] messages.upsert received:", {
                 type: event.type,
                 count: event.messages?.length || 0

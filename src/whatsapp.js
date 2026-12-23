@@ -202,15 +202,23 @@ async function createWhatsAppSocket(bot) {
         }
 
         try {
-            const addedIdentifiers = (
-                Array.isArray(update.participants)
-                    ? update.participants
-                    : []
-            ).map(participant =>
-                typeof participant === "string"
-                    ? participant
-                    : participant?.id || participant?.jid
-            ).filter(value => typeof value === "string" && value);
+            const addedIdentifiers = [
+                ...new Set(
+                    (Array.isArray(update.participants) ? update.participants : [])
+                        .flatMap(participant => {
+                            if (typeof participant === "string") {
+                                return [participant];
+                            }
+
+                            return [
+                                participant?.id,
+                                participant?.jid,
+                                participant?.phoneNumber,
+                                participant?.lid
+                            ].filter(value => typeof value === "string" && value);
+                        })
+                )
+            ];
 
             if (!addedIdentifiers.length) return;
 
@@ -221,27 +229,32 @@ async function createWhatsAppSocket(bot) {
                     ? value.replace(/:\d+@/, "@")
                     : "";
 
-            const normalizedBotIds = new Set(
-                botIdentifiers.map(normalizeJid).filter(Boolean)
+            const resolvedBotIds = await Promise.all(
+                botIdentifiers.map(identifier =>
+                    adapter.resolvePhoneJid(identifier)
+                )
             );
 
-            let lucyWasAdded = addedIdentifiers.some(identifier =>
+            const normalizedBotIds = new Set(
+                [...botIdentifiers, ...resolvedBotIds]
+                    .map(normalizeJid)
+                    .filter(Boolean)
+            );
+
+            const resolvedAddedIds = await Promise.all(
+                addedIdentifiers.map(identifier =>
+                    adapter.resolvePhoneJid(identifier)
+                )
+            );
+
+            const allAddedIds = [
+                ...addedIdentifiers,
+                ...resolvedAddedIds
+            ];
+
+            const lucyWasAdded = allAddedIds.some(identifier =>
                 normalizedBotIds.has(normalizeJid(identifier))
             );
-
-            // Resolve LID identifiers to phone JIDs if direct matching fails.
-            if (!lucyWasAdded) {
-                const resolvedAddedIds = await Promise.all(
-                    addedIdentifiers.map(identifier =>
-                        adapter.resolvePhoneJid(identifier)
-                    )
-                );
-
-                lucyWasAdded = resolvedAddedIds.some(identifier =>
-                    identifier &&
-                    normalizedBotIds.has(normalizeJid(identifier))
-                );
-            }
 
             // Welcome ordinary members when they join.
             // Lucy's own introduction is handled separately below.

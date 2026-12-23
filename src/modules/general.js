@@ -381,6 +381,27 @@ const LUCY_HELP_PAGE_TWO =
 
 function registerGeneralCommands(registry) {
 
+    registry.register({
+        name: "bots",
+        aliases: ["botlist"],
+        description: "Display the Royalty Bot Network.",
+
+        async execute({ reply, isOwner }) {
+            if (!isOwner) {
+                return reply("This command is restricted to the bot owner.");
+            }
+
+            await reply(
+                "╭━━━「 ROYALTY BOT NETWORK 」━━━╮\n\n" +
+                "LUCY 🟢\n" +
+                "MAKIMA 🟢\n" +
+                "RIMURU 🔴\n\n" +
+                "━━━━━━━━━━━━━━━━━━━━"
+            );
+        }
+    });
+
+
     // ========================================
     // PING
     // ========================================

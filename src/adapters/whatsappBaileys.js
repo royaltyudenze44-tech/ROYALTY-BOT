@@ -911,7 +911,8 @@ class WhatsAppBaileys {
             recordGroupMessage(
                 chatId,
                 senderId,
-                message.pushName || "WhatsApp User"
+                message.pushName || "WhatsApp User",
+                senderIds
             );
         }
 

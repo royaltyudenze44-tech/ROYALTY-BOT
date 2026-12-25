@@ -54,30 +54,147 @@ function getStats() {
 // GROUP ACTIVITY TRACKING
 // ========================================
 
-function recordGroupMessage(groupId, userId, username) {
+db.exec(`
+    CREATE TABLE IF NOT EXISTS group_activity_aliases (
+        group_id TEXT NOT NULL,
+        alias_user_id TEXT NOT NULL,
+        canonical_user_id TEXT NOT NULL,
+        PRIMARY KEY (group_id, alias_user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_group_activity_alias_canonical
+    ON group_activity_aliases (group_id, canonical_user_id);
+`);
+function recordGroupMessage(groupId, userId, username, aliases = []) {
     if (!groupId || !userId) return;
 
     const now = new Date().toISOString();
 
-    db.prepare(`
-        INSERT INTO group_activity (
-            group_id,
-            user_id,
-            username,
-            message_count,
-            first_message_at,
-            last_message_at
-        )
-        VALUES (?, ?, ?, 1, ?, ?)
+    const normalize = value => {
+        if (typeof value !== "string") return null;
 
-        ON CONFLICT(group_id, user_id)
-        DO UPDATE SET
-            username = excluded.username,
-            message_count = group_activity.message_count + 1,
-            last_message_at = excluded.last_message_at
-    `).run(groupId, userId, username || "User", now, now);
+        const normalized = value
+            .trim()
+            .replace(/:\d+@/, "@")
+            .toLowerCase();
+
+        return normalized || null;
+    };
+
+    const identifiers = [...new Set(
+        [userId, ...aliases]
+            .filter(value => typeof value === "string" && value.trim())
+            .flatMap(value => {
+                const normalized = normalize(value);
+                return normalized ? [normalized, value.trim()] : [];
+            })
+    )];
+
+    const phoneJid = identifiers.find(
+        value => value.endsWith("@s.whatsapp.net")
+    );
+
+    const placeholders = identifiers.map(() => "?").join(", ");
+
+    const previousMapping = db.prepare(`
+        SELECT canonical_user_id
+        FROM group_activity_aliases
+        WHERE group_id = ?
+          AND alias_user_id IN (${placeholders})
+        LIMIT 1
+    `).get(groupId, ...identifiers);
+
+    const canonicalId =
+        phoneJid ||
+        normalize(previousMapping?.canonical_user_id) ||
+        normalize(userId);
+
+    if (!canonicalId) return;
+
+    const allIdentifiers = [...new Set([
+        ...identifiers,
+        canonicalId,
+        previousMapping?.canonical_user_id
+    ].filter(Boolean))];
+
+    const allPlaceholders = allIdentifiers.map(() => "?").join(", ");
+
+    const saveActivity = db.transaction(() => {
+        const existing = db.prepare(`
+            SELECT
+                COALESCE(SUM(message_count), 0) AS total_messages,
+                MIN(first_message_at) AS first_message,
+                MAX(last_message_at) AS last_message
+            FROM group_activity
+            WHERE group_id = ?
+              AND user_id IN (${allPlaceholders})
+        `).get(groupId, ...allIdentifiers);
+
+        const totalMessages = Number(existing?.total_messages || 0) + 1;
+
+        const firstMessage = existing?.first_message || now;
+
+        db.prepare(`
+            DELETE FROM group_activity
+            WHERE group_id = ?
+              AND user_id IN (${allPlaceholders})
+              AND user_id != ?
+        `).run(groupId, ...allIdentifiers, canonicalId);
+
+        db.prepare(`
+            INSERT INTO group_activity (
+                group_id,
+                user_id,
+                username,
+                message_count,
+                first_message_at,
+                last_message_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(group_id, user_id)
+            DO UPDATE SET
+                username = excluded.username,
+                message_count = excluded.message_count,
+                first_message_at = excluded.first_message_at,
+                last_message_at = excluded.last_message_at
+        `).run(
+            groupId,
+            canonicalId,
+            username || "User",
+            totalMessages,
+            firstMessage,
+            now
+        );
+
+        // Move any older aliases to the preferred canonical identity.
+        db.prepare(`
+            UPDATE group_activity_aliases
+            SET canonical_user_id = ?
+            WHERE group_id = ?
+              AND canonical_user_id IN (${allPlaceholders})
+        `).run(canonicalId, groupId, ...allIdentifiers);
+
+        const saveAlias = db.prepare(`
+            INSERT INTO group_activity_aliases (
+                group_id,
+                alias_user_id,
+                canonical_user_id
+            )
+            VALUES (?, ?, ?)
+            ON CONFLICT(group_id, alias_user_id)
+            DO UPDATE SET
+                canonical_user_id = excluded.canonical_user_id
+        `);
+
+        for (const identifier of identifiers) {
+            saveAlias.run(groupId, identifier, canonicalId);
+        }
+
+        saveAlias.run(groupId, canonicalId, canonicalId);
+    });
+
+    saveActivity();
 }
-
 function getTopMembers(groupId, limit = 10000) {
     return db.prepare(`
         SELECT user_id, username, message_count, last_message_at

@@ -119,7 +119,8 @@ function recordGroupMessage(groupId, userId, username, aliases = []) {
 
     const allPlaceholders = allIdentifiers.map(() => "?").join(", ");
 
-    const saveActivity = db.transaction(() => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
         const existing = db.prepare(`
             SELECT
                 COALESCE(SUM(message_count), 0) AS total_messages,
@@ -191,9 +192,14 @@ function recordGroupMessage(groupId, userId, username, aliases = []) {
         }
 
         saveAlias.run(groupId, canonicalId, canonicalId);
-    });
+        db.exec("COMMIT");
+    } catch (error) {
+        try {
+            db.exec("ROLLBACK");
+        } catch {}
 
-    saveActivity();
+        throw error;
+    }
 }
 function getTopMembers(groupId, limit = 10000) {
     return db.prepare(`
